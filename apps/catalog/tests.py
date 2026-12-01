@@ -20,7 +20,10 @@ class CatalogTests(APITestCase):
             self.assertEqual([item["code"] for item in res.data], ["True"])
             for method in ("post","put","patch","delete"):
                 self.assertEqual(getattr(self.client,method)(url).status_code,405)
-            self.assertEqual(self.client.get(url+"1/").status_code,404)
+            pk = model.objects.get(is_active=True).pk
+            self.assertEqual(self.client.get(f"{url}{pk}/").status_code,200)
+            pk = model.objects.get(is_active=False).pk
+            self.assertEqual(self.client.get(f"{url}{pk}/").status_code,404)
 
     def test_hall_constraint(self):
         for minimum, maximum in ((0,2),(3,2)):

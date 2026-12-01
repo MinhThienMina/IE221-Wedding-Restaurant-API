@@ -29,5 +29,5 @@ class AccountSerializer(serializers.ModelSerializer):
 class RoleSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "role", "is_staff"]
+        fields = ["id", "role", "is_staff", "is_active"]
         read_only_fields = ["id", "is_staff"]

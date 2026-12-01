@@ -1,5 +1,7 @@
 # Bước 3 · 24 endpoint
 
+Các API bổ sung và tham số lọc được mô tả tại [Chức năng mở rộng](05-api-mo-rong.md).
+
 Tiền tố /api/v1/. Mỗi nhóm ghi quyền áp dụng cho toàn bộ các dòng. API riêng dùng Authorization: Bearer <access>. Ví dụ độc lập, response chỉ hiển thị trường chính. GET không gửi body.
 
 Các ký hiệu trong cột request biểu diễn JSON sau, dấu cộng ghép các trường cùng cấp.
