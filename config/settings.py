@@ -124,3 +124,14 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+JAZZMIN_SETTINGS = {
+    "site_title": "Quản trị nhà hàng",
+    "site_header": "Nhà hàng tiệc cưới",
+    "icons": {
+        "users.user": "fas fa-user",
+        "catalog.hall": "fas fa-building",
+        "catalog.menupackage": "fas fa-utensils",
+        "catalog.extraservice": "fas fa-music",
+    },
+}
