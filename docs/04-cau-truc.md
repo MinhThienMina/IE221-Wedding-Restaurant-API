@@ -36,7 +36,7 @@ IE221-Wedding-Restaurant-API/
 | File hoặc thư mục | Trách nhiệm |
 |---|---|
 | manage.py, requirements.txt | Điểm chạy lệnh Django và bộ thư viện cần cài |
-| config/settings.py | SQLite, user model, DRF, JWT, Jazzmin, múi giờ Việt Nam |
+| config/settings.py | PostgreSQL, user model, DRF, JWT, Jazzmin, múi giờ Việt Nam |
 | config/urls.py | Ghép URL các module dưới /api/v1/ và trang quản trị /admin/ |
 | config/wsgi.py, asgi.py | Điểm khởi chạy ứng dụng trên máy chủ |
 | users/permissions.py, services/accounts.py | Quyền theo vai trò, đăng ký và đồng bộ cờ Django Admin |
@@ -47,7 +47,9 @@ IE221-Wedding-Restaurant-API/
 | bookings/services/booking.py | Báo giá, giữ chỗ, hết hạn, xác nhận và hủy |
 | payments/services/payment.py | Ghi nhận cọc, đợt cuối và hoàn tiền trong transaction |
 | bookings/management/commands/seed_data.py | Tạo dữ liệu demo nhất quán giữa năm module |
-| tests/unit, tests/integration | Kiểm thử engine độc lập và luồng API qua SQLite |
+| tests/unit, tests/integration | Kiểm thử engine độc lập và luồng API qua PostgreSQL |
 | postman/, docs/ | Collection, environment mẫu và tài liệu thiết kế |
 
 **Bắt đầu Bước 5.** MinhThiên phụ trách khung Django, users, catalog, bookings và engine lịch. Vinh phụ trách pricing, engine giá, payments. Hai bên dùng chung hợp đồng API ở Bước 3. Vinh có thể viết engine giá thuần Python ngay trong khi MinhThiên chuẩn bị migrations. Mỗi issue dùng một nhánh riêng, mở PR về main và nhờ người còn lại review.
+
+Dùng backend Django `django.db.backends.postgresql` và driver `psycopg`. Đọc thông tin kết nối từ POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST và POSTGRES_PORT (mặc định 5432). Chạy migrations và kiểm thử tích hợp trên PostgreSQL.

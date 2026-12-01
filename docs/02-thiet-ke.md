@@ -1,6 +1,6 @@
 # Bước 2 · Thiết kế hệ thống
 
-Một tiến trình Django phục vụ cả API và trang quản trị. Năm module cùng dùng SQLite. DRF kiểm tra JWT và quyền truy cập, serializer kiểm tra kiểu dữ liệu. Service điều phối nghiệp vụ và giao dịch. Admin dùng phiên đăng nhập Django và gọi cùng service cho các thao tác đặt tiệc, hủy và thu tiền.
+Một tiến trình Django phục vụ cả API và trang quản trị. Năm module cùng dùng PostgreSQL. DRF kiểm tra JWT và quyền truy cập, serializer kiểm tra kiểu dữ liệu. Service điều phối nghiệp vụ và giao dịch. Admin dùng phiên đăng nhập Django và gọi cùng service cho các thao tác đặt tiệc, hủy và thu tiền.
 
 ```mermaid
 flowchart TD
@@ -11,7 +11,7 @@ flowchart TD
     Service --> Calendar[Engine kiểm tra lịch]
     Service --> Price[Engine tính giá]
     Service --> ORM[Django ORM · users / catalog / pricing / bookings / payments]
-    ORM --> DB[(SQLite)]
+    ORM --> DB[(PostgreSQL)]
 ```
 
 ```mermaid

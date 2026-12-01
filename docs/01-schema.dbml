@@ -1,5 +1,5 @@
 Project WeddingRestaurantAPI {
-  database_type: 'SQLite'
+  database_type: 'PostgreSQL'
   Note: '9 bang nghiep vu. JSON duoc anh xa bang Django JSONField. Tien la so nguyen VND. Cac rang buoc co dieu kien duoc trien khai bang Django migrations.'
 }
 
@@ -15,8 +15,8 @@ Table users_user {
   is_active boolean [not null, default: true]
   is_staff boolean [not null, default: false]
   is_superuser boolean [not null, default: false]
-  last_login datetime [null]
-  date_joined datetime [not null]
+  last_login timestamptz [null]
+  date_joined timestamptz [not null]
   Note: 'Custom User ke thua AbstractUser. Cac bang nhom/quyen ky thuat cua Django khong liet ke trong so do nghiep vu.'
 }
 
@@ -36,8 +36,8 @@ Table catalog_menu_package {
   code varchar(30) [not null, unique]
   name varchar(150) [not null]
   description text [not null, default: '']
-  dishes json [not null, note: 'Danh sach mon; Django JSONField(default=list)']
-  price_config json [not null, note: 'Gia co ban moi ban va cac bac gia theo so ban']
+  dishes jsonb [not null, note: 'Danh sach mon; Django JSONField(default=list)']
+  price_config jsonb [not null, note: 'Gia co ban moi ban va cac bac gia theo so ban']
   is_active boolean [not null, default: true]
 }
 
@@ -47,7 +47,7 @@ Table catalog_extra_service {
   name varchar(150) [not null]
   description text [not null, default: '']
   unit varchar(20) [not null, note: 'PACKAGE | UNIT | HOUR']
-  price_config json [not null, note: 'Gia moi don vi; so nguyen VND']
+  price_config jsonb [not null, note: 'Gia moi don vi; so nguyen VND']
   is_active boolean [not null, default: true]
 }
 
@@ -55,11 +55,11 @@ Table pricing_pricing_policy {
   id bigint [pk, increment]
   code varchar(30) [not null, unique]
   name varchar(150) [not null]
-  config json [not null, note: 'Phu thu ca/ngay, ty le coc, han giu cho, quy tac hoan coc']
+  config jsonb [not null, note: 'Phu thu ca/ngay, ty le coc, han giu cho, quy tac hoan coc']
   is_active boolean [not null, default: false]
-  created_at datetime [not null]
-  updated_at datetime [not null]
-  Note: 'Toi da mot chinh sach active. Partial UNIQUE(is_active) WHERE is_active = 1; service yeu cau co chinh sach active khi tao don.'
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'Toi da mot chinh sach active. Partial UNIQUE(is_active) WHERE is_active = TRUE; service yeu cau co chinh sach active khi tao don.'
 }
 
 Table pricing_promotion {
@@ -68,7 +68,7 @@ Table pricing_promotion {
   name varchar(150) [not null]
   start_date date [not null]
   end_date date [not null]
-  rules json [not null, note: 'Loai giam, gia tri, muc tran, dieu kien toi thieu']
+  rules jsonb [not null, note: 'Loai giam, gia tri, muc tran, dieu kien toi thieu']
   is_active boolean [not null, default: true]
   Note: 'CHECK start_date <= end_date. Khoang ngay ap dung la ngay to chuc tiec, tinh ca hai dau moc.'
 }
@@ -87,7 +87,7 @@ Table bookings_booking {
   contact_name varchar(150) [not null]
   contact_phone varchar(20) [not null]
   status varchar(15) [not null, default: 'HOLD', note: 'HOLD | DEPOSITED | CONFIRMED | COMPLETED | CANCELLED']
-  hold_expires_at datetime [not null, note: 'Chi dung de xet het han khi status = HOLD']
+  hold_expires_at timestamptz [not null, note: 'Chi dung de xet het han khi status = HOLD']
   menu_unit_price bigint [not null]
   menu_subtotal bigint [not null]
   service_subtotal bigint [not null, default: 0]
@@ -95,11 +95,11 @@ Table bookings_booking {
   discount_amount bigint [not null, default: 0]
   total_amount bigint [not null]
   deposit_required bigint [not null]
-  pricing_snapshot json [not null, note: 'Ban chup ten hang muc, gia, cau hinh, khuyen mai va quy tac hoan coc']
-  cancelled_at datetime [null]
+  pricing_snapshot jsonb [not null, note: 'Ban chup ten hang muc, gia, cau hinh, khuyen mai va quy tac hoan coc']
+  cancelled_at timestamptz [null]
   cancellation_reason text [not null, default: '']
-  created_at datetime [not null]
-  updated_at datetime [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
 
   indexes {
     (hall_id, event_date, shift) [name: 'idx_booking_slot']
@@ -135,8 +135,8 @@ Table payments_payment {
   amount bigint [not null]
   reference varchar(100) [null, unique]
   idempotency_key varchar(36) [not null, unique, note: 'UUID do client tao, gui lai cung key cho cung giao dich']
-  paid_at datetime [null]
-  created_at datetime [not null]
+  paid_at timestamptz [null]
+  created_at timestamptz [not null]
   indexes {
     (booking_id, status) [name: 'idx_payment_booking_status']
   }
