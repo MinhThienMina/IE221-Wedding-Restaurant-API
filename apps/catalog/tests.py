@@ -38,3 +38,7 @@ class CatalogTests(APITestCase):
             with self.subTest(thresholds=thresholds), self.assertRaises(ValidationError):
                 tiers = [{"min_tables": n, "price_per_table": 100} for n in thresholds]
                 MenuPackage(price_config={"base_price_per_table": 120, "tiers": tiers}).clean()
+
+    def test_valid_tier_thresholds(self):
+        tiers = [{"min_tables": n, "price_per_table": 100} for n in (10, 20)]
+        MenuPackage(price_config={"base_price_per_table": 120, "tiers": tiers}).clean()

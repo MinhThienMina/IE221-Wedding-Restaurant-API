@@ -79,7 +79,11 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        **{key: env('POSTGRES_' + suffix) for key, suffix in [('NAME', 'DB'), ('USER', 'USER'), ('PASSWORD', 'PASSWORD'), ('HOST', 'HOST'), ('PORT', 'PORT')]},
+        'NAME': env('POSTGRES_DB'),
+        'USER': env('POSTGRES_USER'),
+        'PASSWORD': env('POSTGRES_PASSWORD'),
+        'HOST': env('POSTGRES_HOST'),
+        'PORT': env('POSTGRES_PORT', default='5432') or '5432',
     }
 }
 
