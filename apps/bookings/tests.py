@@ -46,6 +46,7 @@ class ExtensionTests(APITestCase):
     def test_summary_filter_and_revenue(self):
         for kind, amount, state in [("DEPOSIT",30,"SUCCESS"),("REFUND",10,"SUCCESS"),("FINAL",100,"FAILED")]:
             Payment.objects.create(booking=self.b,recorded_by=self.manager,payment_type=kind,amount=amount,
+                original_payment=Payment.objects.get(payment_type="DEPOSIT") if kind == "REFUND" else None,
                 method="CASH",status=state,idempotency_key=kind,paid_at=timezone.now())
         self.assertEqual(self.client.get(self.url+"payments/summary/").data,
                          {"collected":30,"refunded":10,"net":20,"remaining":80})
@@ -65,3 +66,13 @@ class ExtensionTests(APITestCase):
         self.assertEqual(len(self.client.get("/api/v1/halls/?search=sen&tables=20").data),1)
         MenuPackage.objects.create(code="B",name="B",price_config={"base_price_per_table":9,"tiers":[]})
         self.assertEqual([x["code"] for x in self.client.get("/api/v1/menu-packages/?ordering=price").data],["B","A"])
+
+    def test_occupied_slot_response(self):
+        other = Booking.objects.get(pk=self.b.pk)
+        other.pk = None
+        other.code = "DINNER"
+        other.shift = "DINNER"
+        other.save()
+        response = self.client.post(self.url + "reschedule/", {"event_date": self.day, "shift": "DINNER"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"code": "slot_conflict", "detail": "Sảnh đã có tiệc trong ca này."})

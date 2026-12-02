@@ -27,3 +27,18 @@ class AccountExtensions(APITestCase):
             self.assertEqual(self.client.patch(f"{url}{customer.pk}/",{"is_active":flag},format="json").data["is_active"],flag)
         self.assertEqual(self.client.patch(f"{url}{root.pk}/",{"is_active":False},format="json").status_code,400)
         self.assertEqual(len(self.client.get(url,{"role":"CUSTOMER","search":"lan@test"}).data),1)
+
+    def test_admin_change_form_preserves_last_active_superadmin(self):
+        root = User.objects.create_superuser("chief", "chief@example.org", "a-secret", phone="090")
+        self.client.force_login(root)
+        url = f"/admin/users/user/{root.pk}/change/"
+        data = {"username": root.username, "email": root.email, "phone": "093",
+                "role": "CUSTOMER", "is_active": "on", "_save": "Save"}
+        response = self.client.post(url, data)
+        self.assertContains(response, "Cần giữ ít nhất một Super Admin đang hoạt động.")
+        root.refresh_from_db()
+        self.assertTrue(root.is_superuser)
+        data["role"] = "SUPER_ADMIN"
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        root.refresh_from_db()
+        self.assertEqual(root.phone, "093")

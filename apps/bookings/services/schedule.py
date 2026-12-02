@@ -34,7 +34,7 @@ def reschedule(user, pk, day, shift):
     slot = Booking.objects.filter(hall_id=booking.hall_id, event_date=day, shift=shift).exclude(pk=pk)
     slot.filter(status="HOLD", hold_expires_at__lte=now).update(status="CANCELLED", cancelled_at=now, cancellation_reason="Hết hạn giữ chỗ", updated_at=now)
     if slot.exclude(status="CANCELLED").exists():
-        raise ValidationError({"code": "slot_conflict"})
+        raise ValidationError({"code": "slot_conflict", "detail": "Sảnh đã có tiệc trong ca này."})
     snapshot = booking.pricing_snapshot.copy()
     try:
         policy = snapshot["policy"]
@@ -69,6 +69,6 @@ def reschedule(user, pk, day, shift):
         booking.save()
     except IntegrityError as exc:
         if getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None) == "uq_booking_active_slot":
-            raise ValidationError({"code": "slot_conflict"}) from exc
+            raise ValidationError({"code": "slot_conflict", "detail": "Sảnh đã có tiệc trong ca này."}) from exc
         raise
     return booking
