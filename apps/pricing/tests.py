@@ -16,3 +16,11 @@ class PriceBoundaries(SimpleTestCase):
                 self.assertEqual(promotion_discount(rules,start,end,day,subtotal,20),expected)
         for day in (start-timedelta(days=1),end+timedelta(days=1)):
             self.assertIsNone(promotion_discount(rules,start,end,day,1000,20))
+
+    def test_nullable_limits_and_zero_cap(self):
+        day = date(2027, 5, 1)
+        rules = {"discount_type": "FIXED", "value": 150, "max_discount": None,
+                 "min_tables": None, "min_subtotal": None}
+        self.assertEqual(promotion_discount(rules, day, day, day, 100, 2), 100)
+        rules["max_discount"] = 0
+        self.assertEqual(promotion_discount(rules, day, day, day, 100, 2), 0)

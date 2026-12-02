@@ -21,16 +21,19 @@ def extend_hold(pk, minutes):
 
 @transaction.atomic
 def reschedule(user, pk, day, shift):
-    qs = Booking.objects.select_for_update()
+    qs = Booking.objects.all()
     if user.role == "CUSTOMER":
         qs = qs.filter(customer=user)
-    booking = get_object_or_404(qs, pk=pk)
+    hall_id = get_object_or_404(qs.only("hall_id"), pk=pk).hall_id
+    # Khóa sảnh trước đơn, cùng thứ tự với luồng giữ chỗ.
+    get_object_or_404(Hall.objects.select_for_update(), pk=hall_id)
+    booking = get_object_or_404(qs.select_for_update(), pk=pk, hall_id=hall_id)
     now = timezone.now()
-    if day < timezone.localdate() or booking.status not in ("HOLD", "DEPOSITED") or (
+    today = timezone.localdate(now)
+    if min(day, booking.event_date) < today or booking.status not in ("HOLD", "DEPOSITED") or (
         booking.status == "HOLD" and booking.hold_expires_at <= now
     ):
         raise ValidationError({"detail": "Ngày hoặc trạng thái đơn không cho phép đổi lịch."})
-    Hall.objects.select_for_update().get(pk=booking.hall_id)
     slot = Booking.objects.filter(hall_id=booking.hall_id, event_date=day, shift=shift).exclude(pk=pk)
     slot.filter(status="HOLD", hold_expires_at__lte=now).update(status="CANCELLED", cancelled_at=now, cancellation_reason="Hết hạn giữ chỗ", updated_at=now)
     if slot.exclude(status="CANCELLED").exists():

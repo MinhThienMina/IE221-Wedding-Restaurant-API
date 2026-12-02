@@ -7,13 +7,14 @@ from rest_framework.views import APIView
 from apps.bookings.models import Booking
 from apps.payments.models import Payment
 from apps.users.permissions import IsManager
+from .serializers import PaymentSerializer
 
 
-def transactions(user, pk):
+def visible_booking(user, pk):
     qs = Booking.objects.all()
     if user.role == "CUSTOMER":
         qs = qs.filter(customer=user)
-    return Payment.objects.filter(booking=get_object_or_404(qs,pk=pk))
+    return get_object_or_404(qs, pk=pk)
 
 
 def totals():
@@ -23,18 +24,18 @@ def totals():
 
 class PaymentList(APIView):
     def get(self, request, pk):
-        qs = transactions(request.user,pk)
+        qs = Payment.objects.filter(booking=visible_booking(request.user, pk))
         for key in ["payment_type","status"]:
             if key in request.query_params:
                 value = serializers.ChoiceField(Payment._meta.get_field(key).choices).run_validation(request.query_params[key])
                 qs = qs.filter(**{key:value})
-        return Response(list(qs.order_by("pk").values("id","payment_type","status","amount","method","paid_at")))
+        return Response(PaymentSerializer(qs.order_by("pk"), many=True).data)
 
 
 class Summary(APIView):
     def get(self, request, pk):
-        qs = transactions(request.user,pk)
-        booking = Booking.objects.get(pk=pk)
+        booking = visible_booking(request.user, pk)
+        qs = Payment.objects.filter(booking=booking)
         result = qs.filter(status="SUCCESS").aggregate(**totals())
         net = result["collected"] - result["refunded"]
         return Response(dict(**result,net=net,remaining=0 if booking.status=="CANCELLED" else max(0,booking.total_amount-net)))

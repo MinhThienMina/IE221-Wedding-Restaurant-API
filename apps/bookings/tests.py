@@ -50,7 +50,9 @@ class ExtensionTests(APITestCase):
                 method="CASH",status=state,idempotency_key=kind,paid_at=timezone.now())
         self.assertEqual(self.client.get(self.url+"payments/summary/").data,
                          {"collected":30,"refunded":10,"net":20,"remaining":80})
-        self.assertEqual(len(self.client.get(self.url+"payments/?payment_type=FINAL&status=FAILED").data),1)
+        payments = self.client.get(self.url+"payments/?payment_type=FINAL&status=FAILED").json()
+        self.assertEqual(len(payments), 1)
+        self.assertTrue(payments[0]["paid_at"].endswith("+07:00"))
         self.assertEqual(self.client.get("/api/v1/manager/revenue/").status_code,403)
         self.client.force_authenticate(self.manager)
         for period in ("day","month"):
@@ -76,3 +78,11 @@ class ExtensionTests(APITestCase):
         response = self.client.post(self.url + "reschedule/", {"event_date": self.day, "shift": "DINNER"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {"code": "slot_conflict", "detail": "Sảnh đã có tiệc trong ca này."})
+
+    def test_cannot_reschedule_past_deposited_event(self):
+        past = timezone.localdate() - timedelta(days=1)
+        Booking.objects.filter(pk=self.b.pk).update(event_date=past, status="DEPOSITED")
+        response = self.client.post(self.url + "reschedule/", {"event_date": self.day, "shift": "DINNER"})
+        self.assertEqual(response.status_code, 400)
+        self.b.refresh_from_db()
+        self.assertEqual(self.b.event_date, past)

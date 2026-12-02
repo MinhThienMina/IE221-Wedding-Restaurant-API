@@ -1,4 +1,5 @@
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -35,10 +36,9 @@ class PasswordView(APIView):
         if not user.check_password(form.validated_data["old_password"]):
             raise serializers.ValidationError({"old_password": "Mật khẩu hiện tại không đúng."})
         password = form.validated_data["new_password"]
-        from django.core.exceptions import ValidationError
         try:
             validate_password(password, user)
-        except ValidationError as exc:
+        except DjangoValidationError as exc:
             raise serializers.ValidationError({"new_password": exc.messages}) from exc
         user.set_password(password)
         user.save(update_fields=["password"])

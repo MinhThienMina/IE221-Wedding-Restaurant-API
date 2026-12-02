@@ -13,11 +13,14 @@ def menu_price(config, tables):
 
 
 def promotion_discount(rules, start, end, date, subtotal, tables):
-    if not start <= date <= end or tables < rules.get("min_tables", 0) or subtotal < rules.get("min_subtotal", 0):
+    min_tables = rules.get("min_tables") or 0
+    min_subtotal = rules.get("min_subtotal") or 0
+    if not start <= date <= end or tables < min_tables or subtotal < min_subtotal:
         return None
     value = Decimal(str(rules["value"]))
     if rules["discount_type"] == "PERCENT":
         value *= subtotal
     elif rules["discount_type"] != "FIXED":
         raise ValueError("Loại khuyến mãi không hợp lệ")
-    return min(subtotal, money(value), rules.get("max_discount", subtotal))
+    cap = rules.get("max_discount")
+    return min(subtotal, money(value), subtotal if cap is None else cap)
