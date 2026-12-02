@@ -53,14 +53,19 @@
 - Bọc mọi thao tác ghi nhiều bảng hoặc chuyển trạng thái đơn/giao dịch (`create_hold`, `update_hold`, `cancel`, `confirm`, `reschedule`, `record_deposit`, `settle`, `refund`, `activate_policy`) trong `transaction.atomic()` kèm khóa bản ghi (`select_for_update()`) khi cần tránh ghi đè đồng thời.
 - Giữ đúng cấu trúc `Booking.pricing_snapshot` (gồm hai khóa `policy` và `promotion`) theo hợp đồng đã chốt ở Issue `#2` để `reschedule()` và `refund()` đọc nhất quán.
 - Không xóa cứng dữ liệu nghiệp vụ đã phát sinh lịch sử; dùng `is_active = False` cho danh mục/khuyến mãi/tài khoản và `status = 'CANCELLED'` cho đơn đặt tiệc.
-- Trước khi kết thúc mỗi đầu việc, chạy đầy đủ kiểm tra trên PostgreSQL và xác nhận pass 100%:
-  - `python manage.py makemigrations --check --dry-run`
-  - `python manage.py check`
-  - `python manage.py test`
+- Kiểm tra trước khi hoàn thành mỗi PR:
+  - **PR thay đổi mã Django hoặc migration:** chạy trên PostgreSQL và xác nhận pass 100%:
+    - `python manage.py makemigrations --check --dry-run`
+    - `python manage.py check`
+    - `python manage.py test`
+  - **PR chỉ sửa tài liệu (`docs/`, `AGENTS.md`, `README.md`):** kiểm tra cú pháp DBML, khả năng hiển thị sơ đồ Mermaid và sự khớp nhau giữa sơ đồ, schema với hợp đồng API.
 
 ---
 
 ## 5. Quy trình Git, Issue & Review PR
 
-- Làm việc bám sát danh sách GitHub Issues theo đúng thứ tự phụ thuộc (`#2` → `#3` → `#4` → `#7` → `#8`). Mỗi issue tách một nhánh riêng từ `main` và mở PR có mô tả tiêu chí nghiệm thu rõ ràng.
-- Khi review PR, mọi lỗi hoặc điểm cần chỉnh sửa đã chỉ ra phải được xử lý dứt điểm trong chính PR đó và test pass hoàn toàn trước khi approve và merge.
+- Bám sát danh sách GitHub Issues và tách nhánh riêng từ `main` cho từng issue. Sau khi PR `#5` và PR `#6` merge vào `main`, có thể triển khai song song các phần độc lập thay vì chờ tuần tự toàn bộ:
+  - **Làm ngay song song:** `#2` (`PricingEngine` và quản trị giá/khuyến mãi) cùng phần độc lập của `#3` (`AvailabilityEngine`, API lịch trống `availability/`, xem chi tiết đơn, xác nhận tiệc `confirm/`).
+  - **Chờ tích hợp `PricingEngine` từ `#2`:** phần báo giá (`quote/`), tạo/sửa đơn (`create_hold`/`update_hold`), tính hoàn cọc khi hủy (`cancel/`) ở `#3`, và `PaymentService` (`deposit`/`settle`/`refund`) ở `#4` *(chốt integration test toàn luồng của `#4` sau khi `#3` merge)*.
+  - **Chặng cuối:** `#7` (sau khi `#2`, `#3`, `#4` merge vào `main`) → `#8` (sau khi `#7` hoàn thành).
+- Khi review PR, mọi lỗi hoặc điểm cần chỉnh sửa đã chỉ ra phải được xử lý dứt điểm trong chính PR đó và đạt toàn bộ kiểm tra tương ứng trước khi approve và merge.
