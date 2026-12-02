@@ -63,3 +63,16 @@ class AccountTests(APITestCase):
         customer.role = "CUSTOMER"
         customer.save()
         self.assertFalse(customer.groups.filter(name="Manager").exists())
+
+    def test_admin_cannot_disable_demote_or_delete_last_superadmin(self):
+        root = self.make("SUPER_ADMIN")
+        self.client.force_login(root)
+        url = f"/admin/users/user/{root.pk}/"
+        data = dict(username=root.username, phone=root.phone, email=root.email, role=root.role)
+        for overrides in ({}, {"is_active": "on", "role": "CUSTOMER"}):
+            response = self.client.post(url + "change/", data | overrides)
+            self.assertContains(response, "Cần giữ ít nhất một Super Admin đang hoạt động.")
+            root.refresh_from_db()
+            self.assertTrue(root.is_active and root.is_superuser)
+        self.assertEqual(self.client.post(url + "delete/", {"post": "yes"}).status_code, 403)
+        self.assertTrue(User.objects.filter(pk=root.pk).exists())
