@@ -106,7 +106,7 @@ Table bookings_booking {
     (customer_id, created_at) [name: 'idx_booking_customer']
     (status, hold_expires_at) [name: 'idx_booking_expiry']
   }
-  Note: 'Partial UNIQUE(hall_id,event_date,shift) WHERE status IN (HOLD,DEPOSITED,CONFIRMED,COMPLETED), trien khai trong migration. Khong dung unique vo dieu kien. So tien >= 0; table_count > 0; tong tien = tien thuc don + dich vu + phu thu - giam gia; 0 < deposit_required <= total_amount. HOLD het han duoc chuyen CANCELLED truoc khi tai su dung lich.'
+  Note: 'Partial UNIQUE(hall_id,event_date,shift) WHERE status IN (HOLD,DEPOSITED,CONFIRMED,COMPLETED), trien khai trong migration. Khong dung unique vo dieu kien. Cac thanh phan tien (menu_unit_price, menu_subtotal, service_subtotal, surcharge_amount, discount_amount) >= 0; table_count > 0; total_amount = menu_subtotal + service_subtotal + surcharge_amount - discount_amount > 0; 0 < deposit_required <= total_amount. HOLD het han duoc chuyen CANCELLED truoc khi tai su dung lich.'
 }
 
 Table bookings_booking_service {
@@ -140,7 +140,7 @@ Table payments_payment {
   indexes {
     (booking_id, status) [name: 'idx_payment_booking_status']
   }
-  Note: 'CHECK amount > 0. REFUND bat buoc co original_payment_id; DEPOSIT/FINAL phai de NULL. Giao dich goc phai SUCCESS, cung don va khong phai REFUND; tong hoan khong vuot so da thu. Partial UNIQUE(booking_id,payment_type) WHERE status = SUCCESS AND payment_type IN (DEPOSIT,FINAL). Manager/Super Admin ghi nhan giao dich. Khong xoa/sua so tien giao dich SUCCESS.'
+  Note: 'CHECK amount > 0; status = SUCCESS => paid_at IS NOT NULL. REFUND bat buoc co original_payment_id; DEPOSIT/FINAL phai de NULL. Giao dich goc phai SUCCESS, cung don va khong phai REFUND; tong hoan khong vuot so da thu. Partial UNIQUE(booking_id,payment_type) WHERE status = SUCCESS AND payment_type IN (DEPOSIT,FINAL). Manager/Super Admin ghi nhan giao dich. Khong xoa/sua so tien giao dich SUCCESS.'
 }
 
 Ref: bookings_booking.customer_id > users_user.id [delete: restrict]
