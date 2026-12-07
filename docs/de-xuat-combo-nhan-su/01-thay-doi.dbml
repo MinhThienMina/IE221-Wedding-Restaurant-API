@@ -1,0 +1,97 @@
+// Phần thay đổi để GHÉP vào DBML cũ; bản dùng trực tiếp là 01-so-do.dbml.
+// Bỏ catalog_menu_package và Ref cũ đến bảng đó.
+// Trong bookings_booking thay menu_package_id bằng:
+//   menu_combo_id bigint [not null]
+//   event_combo_id bigint [null]
+//   combo_discount_amount bigint [not null, default: 0]
+// users_user.role: CUSTOMER | STAFF | MANAGER | SUPER_ADMIN; Guest không có bản ghi.
+// bookings_booking.discount_amount chỉ lưu giảm khuyến mãi.
+// CHECK total_amount = menu_subtotal + service_subtotal + surcharge_amount - combo_discount_amount - discount_amount.
+// Hai khoản giảm >= 0. Giữ partial UNIQUE lịch sảnh, giá trị cọc và các cột snapshot hiện có.
+
+Table catalog_dish {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  is_active boolean [not null, default: true]
+  category varchar(12) [not null, note: 'STARTER | MAIN | SIDE | DESSERT']
+  reference_price bigint [not null, note: 'VND; CHECK >= 0']
+}
+
+Table catalog_menu_combo {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  is_active boolean [not null, default: true]
+  tier varchar(12) [not null, note: 'BASIC | STANDARD | PREMIUM']
+  price_config jsonb [not null, note: 'base_price_per_table, tiers; giá nguyên VND >= 0; min_tables >= 1, duy nhất']
+}
+
+Table catalog_menu_combo_item {
+  id bigint [pk, increment]
+  menu_combo_id bigint [not null]
+  dish_id bigint [not null]
+  position int [not null, note: 'CHECK >= 1']
+  indexes {
+    (menu_combo_id, dish_id) [unique]
+    (menu_combo_id, position) [unique]
+  }
+}
+
+Table catalog_event_combo {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  is_active boolean [not null, default: true]
+  menu_combo_id bigint [not null]
+  suggested_hall_id bigint [null]
+  discount_bps int [not null, note: 'CHECK 0..10000; 500 = 5%']
+}
+
+Table catalog_event_combo_service {
+  id bigint [pk, increment]
+  event_combo_id bigint [not null]
+  service_id bigint [not null]
+  quantity int [not null, note: 'CHECK > 0; theo đơn vị dịch vụ']
+  indexes {
+    (event_combo_id, service_id) [unique]
+  }
+}
+
+Table staffing_employee {
+  id bigint [pk, increment]
+  code varchar(30) [not null, unique]
+  full_name varchar(150) [not null]
+  position varchar(12) [not null, note: 'MANAGER | CHEF | WAITER | CASHIER | TECHNICIAN']
+  user_id bigint [unique, null]
+  is_active boolean [not null, default: true]
+}
+
+Table staffing_staff_assignment {
+  id bigint [pk, increment]
+  booking_id bigint [not null]
+  employee_id bigint [not null]
+  event_role varchar(12) [not null, note: 'Cùng tập giá trị với position; vai trò thực tế trong tiệc']
+  event_date date [not null]
+  shift varchar(10) [not null, note: 'LUNCH | DINNER']
+  released_at timestamptz [null]
+  indexes {
+    (booking_id, employee_id) [unique]
+  }
+  Note: 'Migration: UNIQUE(employee_id,event_date,shift) WHERE released_at IS NULL. Service đồng bộ ngày/ca với Booking.'
+}
+
+Ref: catalog_menu_combo_item.menu_combo_id > catalog_menu_combo.id [delete: restrict]
+Ref: catalog_menu_combo_item.dish_id > catalog_dish.id [delete: restrict]
+Ref: catalog_event_combo.menu_combo_id > catalog_menu_combo.id [delete: restrict]
+Ref: catalog_event_combo.suggested_hall_id > catalog_hall.id [delete: restrict]
+Ref: catalog_event_combo_service.event_combo_id > catalog_event_combo.id [delete: restrict]
+Ref: catalog_event_combo_service.service_id > catalog_extra_service.id [delete: restrict]
+Ref: bookings_booking.menu_combo_id > catalog_menu_combo.id [delete: restrict]
+Ref: bookings_booking.event_combo_id > catalog_event_combo.id [delete: restrict]
+Ref: users_user.id - staffing_employee.user_id [delete: restrict]
+Ref: staffing_staff_assignment.employee_id > staffing_employee.id [delete: restrict]
+Ref: staffing_staff_assignment.booking_id > bookings_booking.id [delete: restrict]
