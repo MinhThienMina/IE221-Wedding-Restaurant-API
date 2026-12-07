@@ -1,31 +1,131 @@
 from django.shortcuts import get_object_or_404
-from rest_framework import serializers
+from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from apps.pricing.engine.pricing import PricingEngine
+from apps.pricing.exceptions import ActivePolicyNotFoundError
 from apps.pricing.models import PricingPolicy, Promotion
-from apps.pricing.engine.pricing import promotion_discount
+from apps.pricing.services.policies import activate_policy, deactivate_promotion, get_active_policy
+from apps.users.permissions import IsSuperAdmin
+
+from .serializers import (
+    PricingPolicySerializer,
+    PromotionCheckInputSerializer,
+    PromotionSerializer,
+)
 
 
 class ActivePolicy(APIView):
+    """Xem chính sách giá hiện hành (yêu cầu đã đăng nhập JWT)."""
+
     def get(self, request):
-        policy = get_object_or_404(PricingPolicy, is_active=True)
+        try:
+            policy = get_active_policy()
+        except ActivePolicyNotFoundError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         return Response({"code": policy.code, "name": policy.name, "config": policy.config})
 
 
-class PromoInput(serializers.Serializer):
-    code = serializers.CharField(max_length=30)
-    event_date = serializers.DateField()
-    subtotal = serializers.IntegerField(min_value=0)
-    table_count = serializers.IntegerField(min_value=1)
-
-
 class CheckPromotion(APIView):
+    """Kiểm tra tính hợp lệ và số tiền giảm dự kiến của mã khuyến mãi."""
+
     def post(self, request):
-        form = PromoInput(data=request.data)
-        form.is_valid(raise_exception=True)
-        data = form.validated_data
+        serializer = PromotionCheckInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
         promo = Promotion.objects.filter(code=data["code"], is_active=True).first()
         discount = None
         if promo:
-            discount = promotion_discount(promo.rules, promo.start_date, promo.end_date, data["event_date"], data["subtotal"], data["table_count"])
+            discount = PricingEngine.promotion_discount(
+                promo.rules,
+                promo.start_date,
+                promo.end_date,
+                data["event_date"],
+                data["subtotal"],
+                data["table_count"],
+            )
         return Response({"valid": discount is not None, "discount_amount": discount or 0})
+
+
+class PricingPolicyListCreateView(APIView):
+    """Super Admin xem danh sách và tạo mới chính sách giá (mặc định is_active=False)."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        policies = PricingPolicy.objects.order_by("id")
+        serializer = PricingPolicySerializer(policies, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = PricingPolicySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        policy = serializer.save(is_active=False)
+        return Response(PricingPolicySerializer(policy).data, status=status.HTTP_201_CREATED)
+
+
+class PricingPolicyDetailView(APIView):
+    """Super Admin xem chi tiết hoặc cập nhật toàn phần (PUT) một chính sách giá."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request, pk):
+        policy = get_object_or_404(PricingPolicy, pk=pk)
+        return Response(PricingPolicySerializer(policy).data)
+
+    def put(self, request, pk):
+        policy = get_object_or_404(PricingPolicy, pk=pk)
+        serializer = PricingPolicySerializer(policy, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated_policy = serializer.save()
+        return Response(PricingPolicySerializer(updated_policy).data)
+
+
+class PricingPolicyActivateView(APIView):
+    """Super Admin kích hoạt một chính sách giá và tự động tắt bản cũ."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        policy = activate_policy(pk)
+        return Response(PricingPolicySerializer(policy).data, status=status.HTTP_200_OK)
+
+
+class PromotionListCreateView(APIView):
+    """Super Admin xem danh sách và tạo mới mã khuyến mãi."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        promotions = Promotion.objects.order_by("id")
+        serializer = PromotionSerializer(promotions, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = PromotionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        promotion = serializer.save()
+        return Response(PromotionSerializer(promotion).data, status=status.HTTP_201_CREATED)
+
+
+class PromotionDetailView(APIView):
+    """Super Admin xem, cập nhật (PUT) hoặc ngừng áp dụng (DELETE xóa mềm) mã khuyến mãi."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request, pk):
+        promotion = get_object_or_404(Promotion, pk=pk)
+        return Response(PromotionSerializer(promotion).data)
+
+    def put(self, request, pk):
+        promotion = get_object_or_404(Promotion, pk=pk)
+        serializer = PromotionSerializer(promotion, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated_promotion = serializer.save()
+        return Response(PromotionSerializer(updated_promotion).data)
+
+    def delete(self, request, pk):
+        deactivate_promotion(pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
