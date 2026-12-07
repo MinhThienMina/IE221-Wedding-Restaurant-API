@@ -1,0 +1,234 @@
+Project WeddingRestaurantAPI {
+  database_type: 'PostgreSQL'
+  Note: '15 bang nghiep vu. JSON duoc anh xa bang Django JSONField. Tien la so nguyen VND. Cac rang buoc co dieu kien duoc trien khai bang Django migrations.'
+}
+
+Table users_user {
+  id bigint [pk, increment]
+  username varchar(150) [not null, unique]
+  password varchar(128) [not null, note: 'Mat khau da bam bang Django']
+  first_name varchar(150) [not null, default: '']
+  last_name varchar(150) [not null, default: '']
+  email varchar(254) [not null, unique]
+  phone varchar(20) [not null]
+  role varchar(20) [not null, default: 'CUSTOMER', note: 'CUSTOMER | STAFF | MANAGER | SUPER_ADMIN']
+  is_active boolean [not null, default: true]
+  is_staff boolean [not null, default: false]
+  is_superuser boolean [not null, default: false]
+  last_login timestamptz [null]
+  date_joined timestamptz [not null]
+  Note: 'Custom User ke thua AbstractUser. Cac bang nhom/quyen ky thuat cua Django khong liet ke trong so do nghiep vu.'
+}
+
+Table catalog_hall {
+  id bigint [pk, increment]
+  code varchar(30) [not null, unique]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  min_tables int [not null]
+  max_tables int [not null]
+  is_active boolean [not null, default: true]
+  Note: 'CHECK: 1 <= min_tables <= max_tables. Khong thu tien thue sanh rieng trong pham vi do an.'
+}
+
+
+Table catalog_extra_service {
+  id bigint [pk, increment]
+  code varchar(30) [not null, unique]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  unit varchar(20) [not null, note: 'PACKAGE | UNIT | HOUR']
+  price_config jsonb [not null, note: 'Gia moi don vi; so nguyen VND']
+  is_active boolean [not null, default: true]
+}
+
+Table pricing_pricing_policy {
+  id bigint [pk, increment]
+  code varchar(30) [not null, unique]
+  name varchar(150) [not null]
+  config jsonb [not null, note: 'Phu thu ca/ngay, ty le coc, han giu cho, quy tac hoan coc']
+  is_active boolean [not null, default: false]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'Toi da mot chinh sach active. Partial UNIQUE(is_active) WHERE is_active = TRUE; service yeu cau co chinh sach active khi tao don.'
+}
+
+Table pricing_promotion {
+  id bigint [pk, increment]
+  code varchar(30) [not null, unique]
+  name varchar(150) [not null]
+  start_date date [not null]
+  end_date date [not null]
+  rules jsonb [not null, note: 'Loai giam, gia tri, muc tran, dieu kien toi thieu']
+  is_active boolean [not null, default: true]
+  Note: 'CHECK start_date <= end_date. Khoang ngay ap dung la ngay to chuc tiec, tinh ca hai dau moc.'
+}
+
+Table bookings_booking {
+  id bigint [pk, increment]
+  code varchar(30) [not null, unique]
+  customer_id bigint [not null]
+  hall_id bigint [not null]
+  menu_combo_id bigint [not null]
+  event_combo_id bigint [null]
+  combo_discount_amount bigint [not null, default: 0]
+  pricing_policy_id bigint [not null]
+  promotion_id bigint [null]
+  event_date date [not null]
+  shift varchar(10) [not null, note: 'LUNCH | DINNER']
+  table_count int [not null]
+  contact_name varchar(150) [not null]
+  contact_phone varchar(20) [not null]
+  status varchar(15) [not null, default: 'HOLD', note: 'HOLD | DEPOSITED | CONFIRMED | COMPLETED | CANCELLED']
+  hold_expires_at timestamptz [not null, note: 'Chi dung de xet het han khi status = HOLD']
+  menu_unit_price bigint [not null]
+  menu_subtotal bigint [not null]
+  service_subtotal bigint [not null, default: 0]
+  surcharge_amount bigint [not null, default: 0]
+  discount_amount bigint [not null, default: 0]
+  total_amount bigint [not null]
+  deposit_required bigint [not null]
+  pricing_snapshot jsonb [not null, note: 'Ban chup ten hang muc, gia, cau hinh, khuyen mai va quy tac hoan coc']
+  cancelled_at timestamptz [null]
+  cancellation_reason text [not null, default: '']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+
+  indexes {
+    (hall_id, event_date, shift) [name: 'idx_booking_slot']
+    (customer_id, created_at) [name: 'idx_booking_customer']
+    (status, hold_expires_at) [name: 'idx_booking_expiry']
+  }
+  Note: 'Partial UNIQUE(hall_id,event_date,shift) WHERE status IN (HOLD,DEPOSITED,CONFIRMED,COMPLETED), trien khai trong migration. Khong dung unique vo dieu kien. So tien >= 0; table_count > 0; tong tien = tien thuc don + dich vu + phu thu - giam combo - khuyen mai; 0 < deposit_required <= total_amount. HOLD het han duoc chuyen CANCELLED truoc khi tai su dung lich.'
+}
+
+Table bookings_booking_service {
+  id bigint [pk, increment]
+  booking_id bigint [not null]
+  service_id bigint [not null]
+  quantity int [not null]
+  service_name_snapshot varchar(150) [not null]
+  service_unit_snapshot varchar(20) [not null]
+  unit_price bigint [not null]
+  line_total bigint [not null]
+  indexes {
+    (booking_id, service_id) [unique, name: 'uq_booking_service']
+  }
+  Note: 'CHECK quantity > 0; unit_price >= 0; line_total = quantity * unit_price. Luu gia va ten tai thoi diem dat.'
+}
+
+Table payments_payment {
+  id bigint [pk, increment]
+  booking_id bigint [not null]
+  recorded_by_id bigint [not null]
+  original_payment_id bigint [null]
+  payment_type varchar(10) [not null, note: 'DEPOSIT | FINAL | REFUND']
+  method varchar(20) [not null, note: 'CASH | BANK_TRANSFER']
+  status varchar(10) [not null, default: 'PENDING', note: 'PENDING | SUCCESS | FAILED']
+  amount bigint [not null]
+  reference varchar(100) [null, unique]
+  idempotency_key varchar(36) [not null, unique, note: 'UUID do client tao, gui lai cung key cho cung giao dich']
+  paid_at timestamptz [null]
+  created_at timestamptz [not null]
+  indexes {
+    (booking_id, status) [name: 'idx_payment_booking_status']
+  }
+  Note: 'CHECK amount > 0. REFUND bat buoc co original_payment_id; DEPOSIT/FINAL phai de NULL. Giao dich goc phai SUCCESS, cung don va khong phai REFUND; tong hoan khong vuot so da thu. Partial UNIQUE(booking_id,payment_type) WHERE status = SUCCESS AND payment_type IN (DEPOSIT,FINAL). Manager/Super Admin ghi nhan giao dich. Khong xoa/sua so tien giao dich SUCCESS.'
+}
+
+Ref: bookings_booking.customer_id > users_user.id [delete: restrict]
+Ref: bookings_booking.hall_id > catalog_hall.id [delete: restrict]
+Ref: bookings_booking.pricing_policy_id > pricing_pricing_policy.id [delete: restrict]
+Ref: bookings_booking.promotion_id > pricing_promotion.id [delete: restrict]
+Ref: bookings_booking_service.booking_id > bookings_booking.id [delete: restrict]
+Ref: bookings_booking_service.service_id > catalog_extra_service.id [delete: restrict]
+Ref: payments_payment.booking_id > bookings_booking.id [delete: restrict]
+Ref: payments_payment.recorded_by_id > users_user.id [delete: restrict]
+Ref: payments_payment.original_payment_id > payments_payment.id [delete: restrict]
+
+Table catalog_dish {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  is_active boolean [not null, default: true]
+  category varchar(12) [not null, note: 'STARTER | MAIN | SIDE | DESSERT']
+  reference_price bigint [not null, note: 'VND; CHECK >= 0']
+}
+
+Table catalog_menu_combo {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  is_active boolean [not null, default: true]
+  tier varchar(12) [not null, note: 'BASIC | STANDARD | PREMIUM']
+  price_config jsonb [not null, note: 'base_price_per_table, tiers; giá nguyên VND >= 0; min_tables >= 1, duy nhất']
+}
+
+Table catalog_menu_combo_item {
+  id bigint [pk, increment]
+  menu_combo_id bigint [not null]
+  dish_id bigint [not null]
+  position int [not null, note: 'CHECK >= 1']
+  indexes {
+    (menu_combo_id, dish_id) [unique]
+    (menu_combo_id, position) [unique]
+  }
+}
+
+Table catalog_event_combo {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(150) [not null]
+  description text [not null, default: '']
+  is_active boolean [not null, default: true]
+  menu_combo_id bigint [not null]
+  suggested_hall_id bigint [null]
+  discount_bps int [not null, note: 'CHECK 0..10000; 500 = 5%']
+}
+
+Table catalog_event_combo_service {
+  id bigint [pk, increment]
+  event_combo_id bigint [not null]
+  service_id bigint [not null]
+  quantity int [not null, note: 'CHECK > 0; theo đơn vị dịch vụ']
+  indexes {
+    (event_combo_id, service_id) [unique]
+  }
+}
+
+Table staffing_employee {
+  id bigint [pk, increment]
+  code varchar(30) [not null, unique]
+  full_name varchar(150) [not null]
+  position varchar(12) [not null, note: 'MANAGER | CHEF | WAITER | CASHIER | TECHNICIAN']
+  user_id bigint [unique, null]
+  is_active boolean [not null, default: true]
+}
+
+Table staffing_staff_assignment {
+  id bigint [pk, increment]
+  booking_id bigint [not null]
+  employee_id bigint [not null]
+  event_role varchar(12) [not null, note: 'Cùng tập giá trị với position; vai trò thực tế trong tiệc']
+  event_date date [not null]
+  shift varchar(10) [not null, note: 'LUNCH | DINNER']
+  released_at timestamptz [null]
+  indexes {
+    (booking_id, employee_id) [unique]
+  }
+  Note: 'Migration: UNIQUE(employee_id,event_date,shift) WHERE released_at IS NULL. Service đồng bộ ngày/ca với Booking.'
+}
+
+Ref: catalog_menu_combo_item.menu_combo_id > catalog_menu_combo.id [delete: restrict]
+Ref: catalog_menu_combo_item.dish_id > catalog_dish.id [delete: restrict]
+Ref: catalog_event_combo.menu_combo_id > catalog_menu_combo.id [delete: restrict]
+Ref: catalog_event_combo.suggested_hall_id > catalog_hall.id [delete: restrict]
+Ref: catalog_event_combo_service.event_combo_id > catalog_event_combo.id [delete: restrict]
+Ref: catalog_event_combo_service.service_id > catalog_extra_service.id [delete: restrict]
+Ref: bookings_booking.menu_combo_id > catalog_menu_combo.id [delete: restrict]
+Ref: bookings_booking.event_combo_id > catalog_event_combo.id [delete: restrict]
+Ref: users_user.id - staffing_employee.user_id [delete: restrict]
+Ref: staffing_staff_assignment.employee_id > staffing_employee.id [delete: restrict]
+Ref: staffing_staff_assignment.booking_id > bookings_booking.id [delete: restrict]
