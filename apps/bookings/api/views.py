@@ -1,11 +1,16 @@
 from datetime import date
 from rest_framework import generics, serializers
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.users.permissions import IsCustomer, IsManager
+from apps.bookings.engine.recommendation import RecommendationEngine
+from apps.bookings.exceptions import InvalidRecommendationInputError
 from apps.bookings.models import Booking
+from apps.bookings.services.recommendation import RecommendationService
 from apps.bookings.services.schedule import extend_hold, reschedule
+from apps.pricing.exceptions import ActivePolicyNotFoundError, InvalidPricingConfigError
 
 
 class BookingSerializer(serializers.ModelSerializer):
@@ -75,3 +80,46 @@ class Reschedule(APIView):
         form.is_valid(raise_exception=True)
         d = form.validated_data
         return Response(BookingSerializer(reschedule(request.user,pk,d["event_date"],d["shift"])).data)
+
+
+class RecommendationServiceItemInput(serializers.Serializer):
+    service_id = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1)
+
+
+class BookingRecommendationInput(serializers.Serializer):
+    event_date = serializers.DateField()
+    shift = serializers.ChoiceField(["LUNCH", "DINNER"])
+    table_count = serializers.IntegerField(min_value=1)
+    budget = serializers.IntegerField(min_value=1)
+    services = RecommendationServiceItemInput(many=True, required=False, default=list)
+    strategy = serializers.ChoiceField(
+        RecommendationEngine.STRATEGIES,
+        required=False,
+        default=RecommendationEngine.STRATEGY_BEST_VALUE,
+    )
+    limit = serializers.IntegerField(min_value=1, max_value=10, required=False, default=3)
+
+
+class BookingRecommendationView(APIView):
+    """API công khai gợi ý và tối ưu phương án đặt tiệc theo ngày, ca, số bàn và ngân sách."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        form = BookingRecommendationInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        data = form.validated_data
+        try:
+            result = RecommendationService.recommend(
+                event_date=data["event_date"],
+                shift=data["shift"],
+                table_count=data["table_count"],
+                budget=data["budget"],
+                services=data["services"],
+                strategy=data["strategy"],
+                limit=data["limit"],
+            )
+        except (InvalidRecommendationInputError, ActivePolicyNotFoundError, InvalidPricingConfigError) as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
+        return Response(result)
