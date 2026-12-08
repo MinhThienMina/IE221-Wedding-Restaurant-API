@@ -1,8 +1,11 @@
-from datetime import timedelta
+from datetime import date, timedelta
+from django.test import SimpleTestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
+from apps.bookings.engine.recommendation import RecommendationEngine
+from apps.bookings.exceptions import InvalidRecommendationInputError
 from apps.bookings.models import Booking
-from apps.catalog.models import Hall, MenuPackage
+from apps.catalog.models import ExtraService, Hall, MenuPackage
 from apps.payments.models import Payment
 from apps.pricing.models import PricingPolicy, Promotion
 from apps.users.models import User
@@ -86,3 +89,320 @@ class ExtensionTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.b.refresh_from_db()
         self.assertEqual(self.b.event_date, past)
+
+
+class RecommendationEngineUnitTests(SimpleTestCase):
+    def setUp(self):
+        self.policy = {
+            "weekend_rate": "0.10",
+            "weekend_weekdays": [5, 6],
+            "shift_rates": {"LUNCH": "0", "DINNER": "0.05"},
+            "holiday_dates": ["2027-04-30"],
+            "holiday_rate": "0.15",
+            "deposit_rate": "0.30",
+            "hold_hours": 24,
+            "refund_rules": [{"min_days_before": 0, "refund_rate": "0"}],
+        }
+        self.halls = [
+            {"id": 1, "code": "S01", "name": "Sảnh Sen", "min_tables": 10, "max_tables": 30, "is_active": True},
+            {"id": 2, "code": "S02", "name": "Sảnh Nhỏ", "min_tables": 5, "max_tables": 15, "is_active": True},
+        ]
+        self.menus = [
+            {
+                "id": 1,
+                "code": "M01",
+                "name": "Gói Tiêu Chuẩn",
+                "price_config": {"base_price_per_table": 3000000, "tiers": []},
+                "is_active": True,
+            },
+            {
+                "id": 2,
+                "code": "M02",
+                "name": "Gói Cao Cấp",
+                "price_config": {
+                    "base_price_per_table": 4000000,
+                    "tiers": [{"min_tables": 20, "price_per_table": 3800000}],
+                },
+                "is_active": True,
+            },
+            {
+                "id": 3,
+                "code": "M03",
+                "name": "Gói Hoàng Gia",
+                "price_config": {"base_price_per_table": 5500000, "tiers": []},
+                "is_active": True,
+            },
+        ]
+        self.promotions = [
+            {
+                "id": 1,
+                "code": "GIAM2TR",
+                "name": "Giảm cố định 2 triệu",
+                "start_date": "2027-01-01",
+                "end_date": "2027-12-31",
+                "rules": {"discount_type": "FIXED", "value": 2000000, "min_tables": 10},
+                "is_active": True,
+            },
+            {
+                "id": 2,
+                "code": "GIAM10PT",
+                "name": "Giảm 10% tối đa 5 triệu",
+                "start_date": "2027-01-01",
+                "end_date": "2027-12-31",
+                "rules": {"discount_type": "PERCENT", "value": "0.10", "max_discount": 5000000, "min_tables": 20},
+                "is_active": True,
+            },
+        ]
+
+    def test_best_value_vs_lowest_cost_polymorphism(self):
+        # 2027-03-10 là Thứ 4 (không phụ thu ngày), ca trưa (0% phụ thu ca).
+        # Sảnh Nhỏ (max 15) bị loại; Gói Hoàng Gia (110tr - 5tr = 105tr) vượt ngân sách 80tr.
+        # Gói Cao Cấp: 20 * 3.8tr = 76tr - 5tr (GIAM10PT) = 71tr.
+        # Gói Tiêu Chuẩn: 20 * 3tr = 60tr - 5tr (GIAM10PT) = 55tr.
+        best_value = RecommendationEngine.recommend(
+            halls=self.halls,
+            menu_packages=self.menus,
+            services=[],
+            table_count=20,
+            event_date=date(2027, 3, 10),
+            shift="LUNCH",
+            budget=80000000,
+            policy=self.policy,
+            promotions=self.promotions,
+            strategy="BEST_VALUE",
+            limit=3,
+        )
+        self.assertEqual(len(best_value), 2)
+        self.assertEqual([item["menu_package"]["code"] for item in best_value], ["M02", "M01"])
+        self.assertEqual(best_value[0]["rank"], 1)
+        self.assertEqual(best_value[0]["promotion"]["code"], "GIAM10PT")
+        self.assertEqual(best_value[0]["total_amount"], 71000000)
+        self.assertEqual(best_value[0]["budget_remaining"], 9000000)
+
+        lowest_cost = RecommendationEngine.recommend(
+            halls=self.halls,
+            menu_packages=self.menus,
+            services=[],
+            table_count=20,
+            event_date=date(2027, 3, 10),
+            shift="LUNCH",
+            budget=80000000,
+            policy=self.policy,
+            promotions=self.promotions,
+            strategy="LOWEST_COST",
+            limit=3,
+        )
+        self.assertEqual([item["menu_package"]["code"] for item in lowest_cost], ["M01", "M02"])
+        self.assertEqual(lowest_cost[0]["total_amount"], 55000000)
+
+    def test_invalid_inputs_raise_custom_exception(self):
+        with self.assertRaises(InvalidRecommendationInputError):
+            RecommendationEngine.recommend(
+                halls=self.halls,
+                menu_packages=self.menus,
+                services=[],
+                table_count=20,
+                event_date=date(2027, 3, 10),
+                shift="LUNCH",
+                budget=80000000,
+                policy=self.policy,
+                strategy="UNKNOWN",
+            )
+        with self.assertRaises(InvalidRecommendationInputError):
+            RecommendationEngine.recommend(
+                halls=self.halls,
+                menu_packages=self.menus,
+                services=[],
+                table_count=20,
+                event_date=date(2027, 3, 10),
+                shift="LUNCH",
+                budget=0,
+                policy=self.policy,
+            )
+
+
+class BookingRecommendationAPITests(APITestCase):
+    def setUp(self):
+        self.url = "/api/v1/bookings/recommend/"
+        self.customer = User.objects.create_user("khach_rec", "khach_rec@test.org", phone="0901234567")
+        # Chọn 1 ngày Thứ 7 trong tương lai để kiểm thử phụ thu cuối tuần và gợi ý ca/ngày lân cận.
+        base_day = timezone.localdate() + timedelta(days=40)
+        days_until_saturday = (5 - base_day.weekday()) % 7
+        self.saturday = base_day + timedelta(days=days_until_saturday)
+        self.wednesday = self.saturday - timedelta(days=3)
+
+        self.policy_config = {
+            "weekend_rate": "0.10",
+            "weekend_weekdays": [5, 6],
+            "shift_rates": {"LUNCH": "0", "DINNER": "0.10"},
+            "holiday_dates": [],
+            "holiday_rate": "0.15",
+            "deposit_rate": "0.30",
+            "hold_hours": 24,
+            "refund_rules": [{"min_days_before": 0, "refund_rate": "0"}],
+        }
+        self.policy = PricingPolicy.objects.create(
+            code="POL_REC",
+            name="Chính sách chuẩn",
+            config=self.policy_config,
+            is_active=True,
+        )
+        self.hall_a = Hall.objects.create(code="S01", name="Sảnh Hoa Sen", min_tables=10, max_tables=40)
+        self.hall_b = Hall.objects.create(code="S02", name="Sảnh Ngọc Lan", min_tables=15, max_tables=50)
+        self.menu_std = MenuPackage.objects.create(
+            code="M01",
+            name="Gói Sen Việt",
+            dishes=["Gỏi ngó sen", "Gà hấp lá chanh"],
+            price_config={"base_price_per_table": 3000000, "tiers": []},
+        )
+        self.menu_vip = MenuPackage.objects.create(
+            code="M02",
+            name="Gói Hoàng Gia",
+            dishes=["Tôm hùm nướng phô mai", "Bào ngư sốt dầu hào"],
+            price_config={"base_price_per_table": 4000000, "tiers": []},
+        )
+        self.mc_service = ExtraService.objects.create(
+            code="DV01",
+            name="MC dẫn chương trình",
+            unit="PACKAGE",
+            price_config={"unit_price": 2000000},
+        )
+        self.promo_small = Promotion.objects.create(
+            code="UUDAI1TR",
+            name="Giảm 1 triệu",
+            start_date=self.wednesday - timedelta(days=10),
+            end_date=self.saturday + timedelta(days=30),
+            rules={"discount_type": "FIXED", "value": 1000000},
+        )
+        self.promo_big = Promotion.objects.create(
+            code="UUDAI10PT",
+            name="Giảm 10% tối đa 5 triệu",
+            start_date=self.wednesday - timedelta(days=10),
+            end_date=self.saturday + timedelta(days=30),
+            rules={"discount_type": "PERCENT", "value": "0.10", "max_discount": 5000000, "min_tables": 20},
+        )
+
+    def _create_booking(self, code, hall, event_date, shift, status, hold_delta_hours=1):
+        return Booking.objects.create(
+            code=code,
+            customer=self.customer,
+            hall=hall,
+            menu_package=self.menu_std,
+            pricing_policy=self.policy,
+            event_date=event_date,
+            shift=shift,
+            table_count=20,
+            contact_name="Nguyễn Lan",
+            contact_phone="0901234567",
+            status=status,
+            hold_expires_at=timezone.now() + timedelta(hours=hold_delta_hours),
+            menu_unit_price=3000000,
+            menu_subtotal=60000000,
+            service_subtotal=0,
+            surcharge_amount=0,
+            discount_amount=0,
+            total_amount=60000000,
+            deposit_required=18000000,
+            pricing_snapshot={"policy": self.policy_config},
+        )
+
+    def test_guest_recommendation_skips_occupied_and_keeps_expired_hold(self):
+        # Sảnh Hoa Sen đang DEPOSITED -> bị bỏ qua.
+        self._create_booking("BK_BUSY", self.hall_a, self.wednesday, "LUNCH", "DEPOSITED")
+        # Sảnh Ngọc Lan chỉ có HOLD đã hết hạn -> vẫn được xem là trống và đưa vào gợi ý.
+        self._create_booking("BK_EXPIRED", self.hall_b, self.wednesday, "LUNCH", "HOLD", hold_delta_hours=-2)
+
+        response = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 20,
+                "budget": 80000000,
+                "services": [{"service_id": self.mc_service.id, "quantity": 1}],
+                "strategy": "BEST_VALUE",
+                "limit": 3,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["alternative_slots"], [])
+        self.assertEqual(len(data["recommendations"]), 2)
+        # Chỉ gợi ý Sảnh Ngọc Lan (S02), ưu tiên Gói Hoàng Gia (80tr + 2tr DV - 5tr KM = 77tr <= 80tr).
+        top = data["recommendations"][0]
+        self.assertEqual(top["hall"]["code"], "S02")
+        self.assertEqual(top["menu_package"]["code"], "M02")
+        self.assertEqual(top["promotion"]["code"], "UUDAI10PT")
+        self.assertEqual(top["total_amount"], 77000000)
+        self.assertEqual(top["budget_remaining"], 3000000)
+
+    def test_alternative_slots_when_weekend_dinner_exceeds_budget(self):
+        # Thứ 7 ca tối có phụ thu 20%: gói rẻ nhất = 60tr + 12tr - 5tr = 67tr > ngân sách 62tr.
+        # Hệ thống phải tự gợi ý Thứ 7 ca trưa (phụ thu 10%: 60tr + 6tr - 5tr = 61tr <= 62tr) hoặc ngày thường lân cận.
+        response = self.client.post(
+            self.url,
+            {
+                "event_date": self.saturday.isoformat(),
+                "shift": "DINNER",
+                "table_count": 20,
+                "budget": 62000000,
+                "strategy": "LOWEST_COST",
+                "limit": 3,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["recommendations"], [])
+        self.assertGreaterEqual(len(data["alternative_slots"]), 1)
+        first_alt = data["alternative_slots"][0]
+        self.assertEqual(first_alt["event_date"], self.saturday.isoformat())
+        self.assertEqual(first_alt["shift"], "LUNCH")
+        self.assertEqual(first_alt["total_amount"], 61000000)
+        self.assertEqual(first_alt["budget_remaining"], 1000000)
+
+    def test_validation_errors_on_bad_services_past_date_or_missing_policy(self):
+        # Trùng service_id
+        dup = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 20,
+                "budget": 80000000,
+                "services": [
+                    {"service_id": self.mc_service.id, "quantity": 1},
+                    {"service_id": self.mc_service.id, "quantity": 2},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(dup.status_code, 400)
+
+        # Ngày trong quá khứ
+        past = self.client.post(
+            self.url,
+            {
+                "event_date": (timezone.localdate() - timedelta(days=1)).isoformat(),
+                "shift": "LUNCH",
+                "table_count": 20,
+                "budget": 80000000,
+            },
+            format="json",
+        )
+        self.assertEqual(past.status_code, 400)
+
+        # Chưa có chính sách giá đang kích hoạt
+        PricingPolicy.objects.update(is_active=False)
+        no_policy = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 20,
+                "budget": 80000000,
+            },
+            format="json",
+        )
+        self.assertEqual(no_policy.status_code, 400)
