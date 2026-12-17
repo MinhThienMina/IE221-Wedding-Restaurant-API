@@ -3,6 +3,7 @@ from rest_framework import generics, serializers
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from apps.bookings.api.booking_views import BookingCreationMixin
 from apps.users.permissions import IsCustomer, IsManager
 from apps.bookings.models import Booking
 from apps.bookings.services.schedule import extend_hold, reschedule
@@ -20,7 +21,7 @@ class Pages(PageNumberPagination):
     max_page_size = 100
 
 
-class BookingList(generics.ListAPIView):
+class BookingList(BookingCreationMixin, generics.ListAPIView):
     permission_classes = [IsCustomer]
     serializer_class = BookingSerializer
     pagination_class = Pages
@@ -44,6 +45,7 @@ class BookingList(generics.ListAPIView):
 
 class ManagerBookings(BookingList):
     permission_classes = [IsManager]
+    http_method_names = ["get", "head", "options"]
 
 
 class MonthlyCalendar(ManagerBookings):
