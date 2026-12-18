@@ -75,7 +75,12 @@ class RecommendationService:
                 slots.append((event_date, other_shift))
 
         for offset in range(1, cls.ALTERNATIVE_WINDOW_DAYS + 1):
-            for candidate_date in (event_date + timedelta(days=offset), event_date - timedelta(days=offset)):
+            for delta in (offset, -offset):
+                try:
+                    candidate_date = event_date + timedelta(days=delta)
+                except OverflowError:
+                    # Bỏ qua ngày nằm ngoài phạm vi hỗ trợ của kiểu date (vd 9999-12-31 + 1..3 ngày).
+                    continue
                 if candidate_date < today:
                     continue
                 for candidate_shift in cls.SHIFTS:

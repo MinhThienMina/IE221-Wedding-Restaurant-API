@@ -104,7 +104,13 @@ class RecommendationEngine:
                 hall=hall,
             )
             applied_promo = candidate["pricing_snapshot"]["promotion"]
-            if applied_promo is not None and candidate["discount_amount"] > best_quote["discount_amount"]:
+            # Bỏ qua mã làm tổng tiền hoặc tiền cọc về 0 để tiếp tục xét các mã cho phương án hợp lệ.
+            if (
+                applied_promo is not None
+                and candidate["total_amount"] > 0
+                and candidate["deposit_required"] > 0
+                and candidate["discount_amount"] > best_quote["discount_amount"]
+            ):
                 best_quote = candidate
                 best_promo = {
                     "id": applied_promo["id"],

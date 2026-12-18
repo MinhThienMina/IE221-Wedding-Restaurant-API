@@ -220,6 +220,67 @@ class RecommendationEngineUnitTests(SimpleTestCase):
                 policy=self.policy,
             )
 
+    def test_skips_zero_deposit_promotion_and_picks_next_valid_promotion(self):
+        # Gói M01 cho 20 bàn = 60tr. Mã giảm 100% (tổng=0, cọc=0) và mã làm tổng=1đ (cọc làm tròn=0)
+        # phải bị bỏ qua để tiếp tục chọn mã hợp lệ GIAM2TR (giảm 2tr, cọc > 0).
+        promotions = [
+            {
+                "id": 10,
+                "code": "FREE100",
+                "name": "Giảm 100%",
+                "start_date": "2027-01-01",
+                "end_date": "2027-12-31",
+                "rules": {"discount_type": "PERCENT", "value": "1.00"},
+                "is_active": True,
+            },
+            {
+                "id": 11,
+                "code": "CON1DONG",
+                "name": "Giảm còn 1 đồng khiến cọc về 0",
+                "start_date": "2027-01-01",
+                "end_date": "2027-12-31",
+                "rules": {"discount_type": "FIXED", "value": 59999999},
+                "is_active": True,
+            },
+            self.promotions[0],  # GIAM2TR
+        ]
+        results = RecommendationEngine.recommend(
+            halls=[self.halls[0]],
+            menu_packages=[self.menus[0]],
+            services=[],
+            table_count=20,
+            event_date=date(2027, 3, 10),
+            shift="LUNCH",
+            budget=80000000,
+            policy=self.policy,
+            promotions=promotions,
+            strategy="BEST_VALUE",
+            limit=3,
+        )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["promotion"]["code"], "GIAM2TR")
+        self.assertEqual(results[0]["total_amount"], 58000000)
+        self.assertGreater(results[0]["deposit_required"], 0)
+
+        # Nếu chỉ có mã làm tiền cọc về 0 thì vẫn giữ phương án gốc không áp mã (nếu vừa ngân sách).
+        fallback = RecommendationEngine.recommend(
+            halls=[self.halls[0]],
+            menu_packages=[self.menus[0]],
+            services=[],
+            table_count=20,
+            event_date=date(2027, 3, 10),
+            shift="LUNCH",
+            budget=80000000,
+            policy=self.policy,
+            promotions=promotions[:2],
+            strategy="BEST_VALUE",
+            limit=3,
+        )
+        self.assertEqual(len(fallback), 1)
+        self.assertIsNone(fallback[0]["promotion"])
+        self.assertEqual(fallback[0]["total_amount"], 60000000)
+        self.assertEqual(fallback[0]["deposit_required"], 18000000)
+
 
 class BookingRecommendationAPITests(APITestCase):
     def setUp(self):
@@ -406,3 +467,58 @@ class BookingRecommendationAPITests(APITestCase):
             format="json",
         )
         self.assertEqual(no_policy.status_code, 400)
+
+    def test_skips_zero_deposit_promotion_via_api(self):
+        # Mã giảm 100% khiến tiền cọc về 0đ; API phải bỏ qua mã này
+        # và tiếp tục chọn mã hợp lệ UUDAI10PT (giảm 5tr, tổng 55tr, cọc 16.5tr).
+        Promotion.objects.create(
+            code="ZERO_DEP",
+            name="Giảm toàn bộ tiền cọc về 0",
+            start_date=self.wednesday - timedelta(days=10),
+            end_date=self.saturday + timedelta(days=30),
+            rules={"discount_type": "PERCENT", "value": "1.00"},
+        )
+        response = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 20,
+                "budget": 60000000,
+                "strategy": "LOWEST_COST",
+                "limit": 3,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertGreaterEqual(len(data["recommendations"]), 1)
+        top = data["recommendations"][0]
+        self.assertEqual(top["menu_package"]["code"], "M01")
+        self.assertEqual(top["promotion"]["code"], "UUDAI10PT")
+        self.assertEqual(top["total_amount"], 55000000)
+        self.assertGreater(top["deposit_required"], 0)
+
+    def test_alternative_slots_at_max_date_9999_12_31_does_not_500(self):
+        # Ngày biên 9999-12-31 (Thứ 6): ca DINNER phụ thu 10% (66tr > ngân sách 61tr) nên kích hoạt
+        # tìm ca/ngày thay thế ±3 ngày. Các ngày vượt quá 9999-12-31 phải bị bỏ qua, không trả HTTP 500.
+        response = self.client.post(
+            self.url,
+            {
+                "event_date": "9999-12-31",
+                "shift": "DINNER",
+                "table_count": 20,
+                "budget": 61000000,
+                "strategy": "LOWEST_COST",
+                "limit": 3,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["recommendations"], [])
+        self.assertEqual(len(data["alternative_slots"]), 3)
+        self.assertEqual(data["alternative_slots"][0]["event_date"], "9999-12-31")
+        self.assertEqual(data["alternative_slots"][0]["shift"], "LUNCH")
+        self.assertEqual(data["alternative_slots"][1]["event_date"], "9999-12-30")
+        self.assertEqual(data["alternative_slots"][2]["event_date"], "9999-12-29")
