@@ -3,6 +3,7 @@ from datetime import timedelta
 from threading import Barrier
 
 from django.db import close_old_connections, connection
+from django.test import Client
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
 
@@ -212,6 +213,127 @@ class BookingCoreTests(BookingFixtures, APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("chính sách giá", response.data["detail"])
 
+
+    def test_anonymous_can_open_admin_login(self):
+        response = Client().get("/admin/login/")
+        self.assertEqual(response.status_code, 200)
+
+    def test_booking_admin_is_read_only_for_manager_and_super_admin(self):
+        booking = self.create_booking()
+        line = booking.bookingserviceline_set.get()
+        super_admin = User.objects.create_superuser(
+            username="admin", email="admin@example.org", password="Demo-Admin-123!", phone="0901000004"
+        )
+        admin = Client()
+        for user in (self.manager, super_admin):
+            admin.force_login(user)
+            for model_name, pk in (("booking", booking.pk), ("bookingserviceline", line.pk)):
+                with self.subTest(role=user.role, model=model_name):
+                    base = f"/admin/bookings/{model_name}/"
+                    self.assertEqual(admin.get(base).status_code, 200)
+                    self.assertEqual(admin.get(f"{base}{pk}/change/").status_code, 200)
+                    self.assertEqual(admin.post(f"{base}{pk}/change/", {}).status_code, 403)
+                    self.assertEqual(admin.get(base + "add/").status_code, 403)
+                    self.assertEqual(admin.get(f"{base}{pk}/delete/").status_code, 403)
+
+    def test_cannot_cancel_expired_hold_before_or_after_availability(self):
+        booking = self.create_booking()
+        Booking.objects.filter(pk=booking.pk).update(hold_expires_at=timezone.now() - timedelta(seconds=1))
+        endpoints = (
+            (self.customer, f"{BOOKINGS}{booking.pk}/cancel/"),
+            (self.manager, f"{MANAGER_BOOKINGS}{booking.pk}/cancel/"),
+        )
+        for user, url in endpoints:
+            self.client.force_authenticate(user)
+            response = self.client.post(url, {"reason": "Yêu cầu hủy"}, format="json")
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertEqual(response.data["detail"], "Đơn giữ chỗ đã hết hạn.")
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, "HOLD")
+            self.assertEqual(booking.cancellation_reason, "")
+
+        self.client.force_authenticate(None)
+        response = self.client.get(AVAILABILITY, {"event_date": self.day.isoformat(), "shift": "LUNCH"})
+        self.assertEqual(response.status_code, 200)
+        for user, url in endpoints:
+            self.client.force_authenticate(user)
+            response = self.client.post(url, {"reason": "Yêu cầu hủy"}, format="json")
+            self.assertEqual(response.status_code, 400, response.data)
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, "CANCELLED")
+            self.assertEqual(booking.cancellation_reason, "Hết hạn giữ chỗ")
+
+    def test_update_with_empty_services_removes_all_service_lines(self):
+        booking = self.create_booking()
+        response = self.client.put(f"{BOOKINGS}{booking.pk}/", {"services": []}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["total_amount"], 200000)
+        self.assertEqual(response.data["deposit_required"], 60000)
+        self.assertEqual(response.data["services"], [])
+        booking.refresh_from_db()
+        self.assertEqual(booking.service_subtotal, 0)
+        self.assertEqual(booking.pricing_snapshot["services"], [])
+        self.assertFalse(booking.bookingserviceline_set.exists())
+
+    def test_update_with_null_promotion_removes_discount(self):
+        promotion = Promotion.objects.create(
+            code="SALE", name="Giảm giá", start_date=self.day, end_date=self.day,
+            rules={"discount_type": "FIXED", "value": 10000},
+        )
+        self.payload["promotion_code"] = promotion.code
+        booking = self.create_booking()
+        self.assertEqual(booking.discount_amount, 10000)
+        response = self.client.put(
+            f"{BOOKINGS}{booking.pk}/", {"promotion_code": None}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["discount_amount"], 0)
+        self.assertEqual(response.data["total_amount"], 240000)
+        self.assertEqual(response.data["deposit_required"], 72000)
+        self.assertIsNone(response.data["promotion_id"])
+        booking.refresh_from_db()
+        self.assertIsNone(booking.promotion_id)
+        self.assertIsNone(booking.pricing_snapshot["promotion"])
+
+    def test_update_rejects_empty_body_and_changes_to_hall_date_or_shift(self):
+        booking = self.create_booking()
+        original_price = booking.total_amount
+        original_expiry = booking.hold_expires_at
+        invalid_updates = (
+            {},
+            {"hall_id": self.hall.pk, "table_count": 3},
+            {"event_date": (self.day + timedelta(days=1)).isoformat(), "table_count": 3},
+            {"shift": "DINNER", "table_count": 3},
+        )
+        for data in invalid_updates:
+            with self.subTest(data=data):
+                response = self.client.put(f"{BOOKINGS}{booking.pk}/", data, format="json")
+                self.assertEqual(response.status_code, 400, response.data)
+                booking.refresh_from_db()
+                self.assertEqual(booking.hall_id, self.hall.pk)
+                self.assertEqual(booking.event_date, self.day)
+                self.assertEqual(booking.shift, "LUNCH")
+                self.assertEqual(booking.table_count, 2)
+                self.assertEqual(booking.total_amount, original_price)
+                self.assertEqual(booking.hold_expires_at, original_expiry)
+
+    def test_super_admin_can_confirm_and_cancel_booking(self):
+        booking = self.create_booking()
+        Booking.objects.filter(pk=booking.pk).update(status="DEPOSITED")
+        super_admin = User.objects.create_user(
+            "admin", "admin@example.org", phone="0901000004", role=User.Role.SUPER_ADMIN
+        )
+        self.client.force_authenticate(super_admin)
+        url = f"{MANAGER_BOOKINGS}{booking.pk}/"
+        response = self.client.post(url + "confirm/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["status"], "CONFIRMED")
+        response = self.client.post(url + "cancel/", {"reason": "Hủy tiệc"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.json(), {"status": "CANCELLED", "refundable_amount": 0})
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "CANCELLED")
+        self.assertEqual(booking.cancellation_reason, "Hủy tiệc")
 
 class BookingConcurrencyTests(BookingFixtures, APITransactionTestCase):
     def test_two_customers_cannot_hold_same_slot(self):

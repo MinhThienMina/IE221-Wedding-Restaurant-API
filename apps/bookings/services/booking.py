@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.bookings.engine.availability import AvailabilityEngine
 from apps.bookings.models import Booking, BookingServiceLine
-from apps.bookings.services.booking_errors import BookingError, BookingStateError, SlotConflictError
+from apps.bookings.exceptions import BookingError, BookingStateError, SlotConflictError
 from apps.catalog.models import ExtraService, Hall, MenuPackage
 from apps.catalog.services.catalog import validate_menu, validate_price
 from apps.payments.models import Payment
@@ -239,11 +239,14 @@ class BookingService:
         if booking.status not in allowed_states:
             raise BookingStateError("Trạng thái đơn không cho phép hủy.")
 
+        now = timezone.now()
+        if booking.status == "HOLD" and booking.hold_expires_at <= now:
+            raise BookingStateError("Đơn giữ chỗ đã hết hạn.")
+
         amounts = Payment.objects.filter(booking=booking, status="SUCCESS").aggregate(
             collected=Sum("amount", filter=Q(payment_type__in=("DEPOSIT", "FINAL")), default=0),
             refunded=Sum("amount", filter=Q(payment_type="REFUND"), default=0),
         )
-        now = timezone.now()
         refundable = PricingEngine.calculate_refundable_amount(
             booking.pricing_snapshot,
             booking.event_date,

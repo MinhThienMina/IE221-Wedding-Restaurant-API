@@ -16,7 +16,7 @@ from apps.bookings.api.serializers import (
 from apps.bookings.engine.availability import AvailabilityEngine
 from apps.bookings.models import Booking
 from apps.bookings.services.booking import BookingService
-from apps.bookings.services.booking_errors import BookingError, SlotConflictError
+from apps.bookings.exceptions import BookingError, SlotConflictError
 from apps.pricing.exceptions import PricingError
 from apps.users.models import User
 from apps.users.permissions import IsCustomer, IsManager

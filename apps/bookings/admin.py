@@ -5,11 +5,20 @@ from apps.users.models import User
 
 
 class BookingReadOnlyAdmin(admin.ModelAdmin):
+    @staticmethod
+    def _is_active_manager(user):
+        return (
+            user.is_authenticated
+            and user.is_active
+            and user.is_staff
+            and getattr(user, "role", None) == User.Role.MANAGER
+        )
+
     def has_module_permission(self, request):
-        return request.user.role == User.Role.MANAGER or super().has_module_permission(request)
+        return self._is_active_manager(request.user) or super().has_module_permission(request)
 
     def has_view_permission(self, request, obj=None):
-        return request.user.role == User.Role.MANAGER or super().has_view_permission(request, obj)
+        return self._is_active_manager(request.user) or super().has_view_permission(request, obj)
 
     def has_add_permission(self, request):
         return False

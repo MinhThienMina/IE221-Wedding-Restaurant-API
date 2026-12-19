@@ -39,6 +39,6 @@ Các ký hiệu trong cột request biểu diễn JSON sau, dấu cộng ghép c
 | Super Admin | POST admin/pricing-policies/2/activate/ | `{}` | 200 `{"id":2,"is_active":true}` |
 | Super Admin | GET admin/promotions/ | — | 200 `[{"code":"TIEC05","is_active":true}]` |
 
-Customer chỉ xem và thao tác trên đơn của mình. PUT không đổi sảnh, ngày hoặc ca. Đổi ngày và ca dùng reschedule. Customer được hủy đơn HOLD hoặc DEPOSITED. Manager được hủy thêm đơn CONFIRMED. Kết quả hủy cho biết số tiền có thể hoàn. Giao dịch hoàn tiền được ghi nhận qua API refund. Super Admin có toàn bộ quyền Manager. Quản lý dùng Django Admin để thêm, sửa và ngừng cung cấp sảnh, gói thực đơn, dịch vụ. Super Admin dùng Admin để biên tập chính sách và khuyến mãi.
+Customer chỉ xem và thao tác trên đơn của mình. PUT không đổi sảnh, ngày hoặc ca. Đổi ngày và ca dùng reschedule. Customer được hủy đơn HOLD còn hạn hoặc DEPOSITED. Manager được hủy thêm đơn CONFIRMED. Hủy đơn HOLD hết hạn trả HTTP 400. Kết quả hủy cho biết số tiền có thể hoàn. Giao dịch hoàn tiền được ghi nhận qua API refund. Super Admin có toàn bộ quyền Manager. Quản lý dùng Django Admin để thêm, sửa và ngừng cung cấp sảnh, gói thực đơn, dịch vụ. Super Admin dùng Admin để biên tập chính sách và khuyến mãi.
 
 Trùng lịch trả 400 `{"code":"slot_conflict","detail":"Sảnh đã có tiệc trong ca này."}`. Thiếu JWT trả 401, sai vai trò trả 403, truy cập đơn khách khác trả 404. Ghi nhận lại cùng giao dịch trả kết quả đã lưu. Cùng khóa nhưng khác nội dung trả 409.
