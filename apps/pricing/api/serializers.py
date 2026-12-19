@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.pricing.exceptions import InvalidPricingConfigError
 from apps.pricing.models import PricingPolicy, Promotion
+from apps.pricing.services.policies import update_policy
 from apps.pricing.services.validators import validate_policy_config, validate_promotion_rules
 
 
@@ -28,6 +29,15 @@ class PricingPolicySerializer(serializers.ModelSerializer):
         except InvalidPricingConfigError as exc:
             raise serializers.ValidationError(str(exc)) from exc
         return value
+
+    def update(self, instance, validated_data):
+        # Chỉ ghi các trường cho phép sửa qua service layer để không bao giờ ghi đè is_active từ instance cũ.
+        return update_policy(
+            instance.pk,
+            code=validated_data.get("code", instance.code),
+            name=validated_data.get("name", instance.name),
+            config=validated_data.get("config", instance.config),
+        )
 
 
 class PromotionSerializer(serializers.ModelSerializer):

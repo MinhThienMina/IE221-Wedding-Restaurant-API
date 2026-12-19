@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 
 from apps.pricing.models import PricingPolicy, Promotion
-from apps.pricing.services.policies import activate_policy
+from apps.pricing.services.policies import activate_policy, update_policy
 
 
 @admin.register(PricingPolicy)
@@ -27,6 +27,16 @@ class PricingPolicyAdmin(admin.ModelAdmin):
             f"Đã kích hoạt chính sách giá {policy.code}.",
             level=messages.SUCCESS,
         )
+
+    def save_model(self, request, obj, form, change):
+        if change:
+            # Dùng service layer chỉ cập nhật các trường cho phép sửa để bảo toàn is_active khi lưu form cũ.
+            updated = update_policy(obj.pk, code=obj.code, name=obj.name, config=obj.config)
+            obj.is_active = updated.is_active
+            obj.updated_at = updated.updated_at
+            return
+        obj.is_active = False
+        super().save_model(request, obj, form, change)
 
     def has_delete_permission(self, request, obj=None):
         # Không cho xóa cứng chính sách giá để bảo toàn lịch sử đơn đặt tiệc.
