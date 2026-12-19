@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.response import Response
@@ -76,10 +77,12 @@ class PricingPolicyDetailView(APIView):
         return Response(PricingPolicySerializer(policy).data)
 
     def put(self, request, pk):
-        policy = get_object_or_404(PricingPolicy, pk=pk)
-        serializer = PricingPolicySerializer(policy, data=request.data)
-        serializer.is_valid(raise_exception=True)
-        updated_policy = serializer.save()
+        # Bọc toàn bộ đọc-kiểm tra-lưu trong transaction kèm khóa bản ghi để tránh race condition với /activate/.
+        with transaction.atomic():
+            policy = get_object_or_404(PricingPolicy.objects.select_for_update(), pk=pk)
+            serializer = PricingPolicySerializer(policy, data=request.data)
+            serializer.is_valid(raise_exception=True)
+            updated_policy = serializer.save()
         return Response(PricingPolicySerializer(updated_policy).data)
 
 

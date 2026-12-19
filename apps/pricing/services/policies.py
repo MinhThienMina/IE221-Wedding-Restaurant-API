@@ -10,6 +10,7 @@ __all__ = [
     "validate_policy_config",
     "validate_promotion_rules",
     "get_active_policy",
+    "update_policy",
     "activate_policy",
     "deactivate_promotion",
 ]
@@ -20,6 +21,17 @@ def get_active_policy() -> PricingPolicy:
     policy = PricingPolicy.objects.filter(is_active=True).first()
     if policy is None:
         raise ActivePolicyNotFoundError("Chưa có chính sách giá nào đang được kích hoạt.")
+    return policy
+
+
+@transaction.atomic
+def update_policy(pk: int, *, code: str, name: str, config: dict) -> PricingPolicy:
+    """Cập nhật chính sách giá trong transaction, khóa bản ghi và chỉ ghi các trường cho phép để bảo toàn is_active."""
+    policy = get_object_or_404(PricingPolicy.objects.select_for_update(), pk=pk)
+    policy.code = code
+    policy.name = name
+    policy.config = config
+    policy.save(update_fields=["code", "name", "config", "updated_at"])
     return policy
 
 
