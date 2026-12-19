@@ -47,6 +47,21 @@ class RecommendationEngine:
     STRATEGY_BEST_VALUE = "BEST_VALUE"
     STRATEGY_LOWEST_COST = "LOWEST_COST"
     STRATEGIES = (STRATEGY_BEST_VALUE, STRATEGY_LOWEST_COST)
+    # Giới hạn số nguyên khớp kiểu cột PostgreSQL (BigAutoField, PositiveIntegerField, PositiveBigIntegerField).
+    MAX_ID = 2**63 - 1
+    MAX_COUNT = 2**31 - 1
+    MAX_AMOUNT = 2**63 - 1
+
+    @classmethod
+    def _is_valid_quote(cls, quote: dict) -> bool:
+        """Kiểm tra tổng tiền, tiền cọc và các thành phần tiền hợp lệ theo giới hạn PostgreSQL bigint."""
+        subtotal = quote["menu_subtotal"] + quote["service_subtotal"] + quote["surcharge_amount"]
+        if not (0 < quote["deposit_required"] <= quote["total_amount"] <= subtotal <= cls.MAX_AMOUNT):
+            return False
+        return all(
+            0 <= line["unit_price"] <= cls.MAX_AMOUNT and 0 <= line["line_total"] <= cls.MAX_AMOUNT
+            for line in quote["services"]
+        )
 
     @staticmethod
     def _get_field(obj, name, default=None):
@@ -104,11 +119,10 @@ class RecommendationEngine:
                 hall=hall,
             )
             applied_promo = candidate["pricing_snapshot"]["promotion"]
-            # Bỏ qua mã làm tổng tiền hoặc tiền cọc về 0 để tiếp tục xét các mã cho phương án hợp lệ.
+            # Bỏ qua mã làm tổng tiền/tiền cọc về 0 hoặc vượt giới hạn bigint để tiếp tục xét các mã hợp lệ.
             if (
                 applied_promo is not None
-                and candidate["total_amount"] > 0
-                and candidate["deposit_required"] > 0
+                and cls._is_valid_quote(candidate)
                 and candidate["discount_amount"] > best_quote["discount_amount"]
             ):
                 best_quote = candidate
@@ -136,10 +150,10 @@ class RecommendationEngine:
         limit: int = 3,
     ) -> list[dict]:
         """Tổ hợp sảnh trống, gói thực đơn và khuyến mãi tốt nhất để trả về Top phương án vừa ngân sách."""
-        if type(table_count) is not int or table_count < 1:
-            raise InvalidRecommendationInputError("Số lượng bàn phải là số nguyên dương.")
-        if type(budget) is not int or budget < 1:
-            raise InvalidRecommendationInputError("Ngân sách phải là số nguyên dương (VNĐ).")
+        if type(table_count) is not int or not (1 <= table_count <= cls.MAX_COUNT):
+            raise InvalidRecommendationInputError(f"Số lượng bàn phải là số nguyên từ 1 đến {cls.MAX_COUNT}.")
+        if type(budget) is not int or not (1 <= budget <= cls.MAX_AMOUNT):
+            raise InvalidRecommendationInputError(f"Ngân sách phải là số nguyên từ 1 đến {cls.MAX_AMOUNT} (VNĐ).")
         if type(limit) is not int or not (1 <= limit <= 10):
             raise InvalidRecommendationInputError("Số lượng gợi ý (limit) phải từ 1 đến 10.")
 
@@ -174,8 +188,8 @@ class RecommendationEngine:
                     promotions=active_promotions,
                 )
                 total_amount = quote["total_amount"]
-                # Chỉ giữ phương án hợp lệ (tổng > 0, tiền cọc > 0) và nằm trong ngân sách khách hàng.
-                if total_amount <= 0 or quote["deposit_required"] <= 0 or total_amount > budget:
+                # Chỉ giữ phương án hợp lệ theo giới hạn CSDL (tổng/cọc > 0, <= bigint) và nằm trong ngân sách.
+                if not cls._is_valid_quote(quote) or total_amount > budget:
                     continue
 
                 candidates.append(

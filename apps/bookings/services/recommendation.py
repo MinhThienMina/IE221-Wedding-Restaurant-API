@@ -49,6 +49,13 @@ class RecommendationService:
         seen_ids = set()
         for item in service_requests:
             service_id = item["service_id"]
+            quantity = item["quantity"]
+            if type(service_id) is not int or not (1 <= service_id <= RecommendationEngine.MAX_ID):
+                raise InvalidRecommendationInputError("Mã dịch vụ cộng thêm vượt giới hạn cho phép.")
+            if type(quantity) is not int or not (1 <= quantity <= RecommendationEngine.MAX_COUNT):
+                raise InvalidRecommendationInputError(
+                    f"Số lượng dịch vụ cộng thêm phải từ 1 đến {RecommendationEngine.MAX_COUNT}."
+                )
             if service_id in seen_ids:
                 raise InvalidRecommendationInputError(f"Dịch vụ cộng thêm bị trùng mã: {service_id}.")
             seen_ids.add(service_id)
@@ -103,6 +110,14 @@ class RecommendationService:
         today = timezone.localdate()
         if event_date < today:
             raise InvalidRecommendationInputError("Ngày tổ chức tiệc không được ở trong quá khứ.")
+        if type(table_count) is not int or not (1 <= table_count <= RecommendationEngine.MAX_COUNT):
+            raise InvalidRecommendationInputError(
+                f"Số lượng bàn phải là số nguyên từ 1 đến {RecommendationEngine.MAX_COUNT}."
+            )
+        if type(budget) is not int or not (1 <= budget <= RecommendationEngine.MAX_AMOUNT):
+            raise InvalidRecommendationInputError(
+                f"Ngân sách phải là số nguyên từ 1 đến {RecommendationEngine.MAX_AMOUNT} (VNĐ)."
+            )
 
         policy = get_active_policy()
         service_pairs = cls._load_services(services)

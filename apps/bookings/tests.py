@@ -281,6 +281,47 @@ class RecommendationEngineUnitTests(SimpleTestCase):
         self.assertEqual(fallback[0]["total_amount"], 60000000)
         self.assertEqual(fallback[0]["deposit_required"], 18000000)
 
+    def test_integer_upper_bounds_match_postgres_and_booking_quote(self):
+        # Vượt giới hạn PositiveIntegerField (table_count) hoặc PositiveBigIntegerField (budget) đều báo lỗi rõ ràng.
+        with self.assertRaises(InvalidRecommendationInputError):
+            RecommendationEngine.recommend(
+                halls=self.halls,
+                menu_packages=self.menus,
+                services=[],
+                table_count=2**31,
+                event_date=date(2027, 3, 10),
+                shift="LUNCH",
+                budget=80000000,
+                policy=self.policy,
+            )
+        with self.assertRaises(InvalidRecommendationInputError):
+            RecommendationEngine.recommend(
+                halls=self.halls,
+                menu_packages=self.menus,
+                services=[],
+                table_count=20,
+                event_date=date(2027, 3, 10),
+                shift="LUNCH",
+                budget=2**63,
+                policy=self.policy,
+            )
+        # Phương án có subtotal vượt 2^63 - 1 phải bị loại để không lỗi khi chuyển sang quote/tạo đơn.
+        huge_service = [
+            {"service_id": 99, "name": "Dịch vụ quá ngưỡng", "unit": "UNIT", "unit_price": 10**12, "quantity": 2**31 - 1}
+        ]
+        overflow_results = RecommendationEngine.recommend(
+            halls=[self.halls[0]],
+            menu_packages=[self.menus[0]],
+            services=huge_service,
+            table_count=20,
+            event_date=date(2027, 3, 10),
+            shift="LUNCH",
+            budget=2**63 - 1,
+            policy=self.policy,
+            promotions=[],
+        )
+        self.assertEqual(overflow_results, [])
+
 
 class BookingRecommendationAPITests(APITestCase):
     def setUp(self):
@@ -522,3 +563,97 @@ class BookingRecommendationAPITests(APITestCase):
         self.assertEqual(data["alternative_slots"][0]["shift"], "LUNCH")
         self.assertEqual(data["alternative_slots"][1]["event_date"], "9999-12-30")
         self.assertEqual(data["alternative_slots"][2]["event_date"], "9999-12-29")
+
+    def test_postgres_integer_upper_bounds_on_recommend_api(self):
+        # Đúng tình huống biên đồng nhất với PostgreSQL và API quote của PR #14:
+        # quantity > 2^31 - 1, table_count > 2^31 - 1, service_id > 2^63 - 1, budget > 2^63 - 1 đều trả 400.
+        cheap_service = ExtraService.objects.create(
+            code="DV_CHEAP",
+            name="Phụ kiện 1 đồng",
+            unit="UNIT",
+            price_config={"unit_price": 1},
+        )
+        cheap_menu = MenuPackage.objects.create(
+            code="M_CHEAP",
+            name="Gói thử biên",
+            dishes=["Món thử"],
+            price_config={"base_price_per_table": 100, "tiers": []},
+        )
+        small_hall = Hall.objects.create(code="S_SMALL", name="Sảnh Biên", min_tables=1, max_tables=50)
+
+        # 1. quantity = 2^31 (2147483648) -> vượt PositiveIntegerField -> phải trả 400.
+        res_qty_overflow = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 1,
+                "budget": 3000000000,
+                "services": [{"service_id": cheap_service.id, "quantity": 2**31}],
+            },
+            format="json",
+        )
+        self.assertEqual(res_qty_overflow.status_code, 400)
+        self.assertIn("services", res_qty_overflow.data)
+
+        # 2. quantity = 2^31 - 1 (2147483647) -> đúng biên trên hợp lệ -> trả 200 và dùng được cho quote.
+        res_qty_max = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 1,
+                "budget": 3000000000,
+                "services": [{"service_id": cheap_service.id, "quantity": 2**31 - 1}],
+                "strategy": "LOWEST_COST",
+            },
+            format="json",
+        )
+        self.assertEqual(res_qty_max.status_code, 200)
+        top = res_qty_max.json()["recommendations"][0]
+        self.assertEqual(top["hall"]["id"], small_hall.id)
+        self.assertEqual(top["menu_package"]["id"], cheap_menu.id)
+        self.assertEqual(top["service_subtotal"], 2**31 - 1)
+
+        # 3. table_count = 2^31 -> vượt PositiveIntegerField -> phải trả 400 (không 500 DataError).
+        res_tables_overflow = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 2**31,
+                "budget": 80000000,
+            },
+            format="json",
+        )
+        self.assertEqual(res_tables_overflow.status_code, 400)
+        self.assertIn("table_count", res_tables_overflow.data)
+
+        # 4. service_id = 2^63 -> vượt BigAutoField (bigint) -> phải trả 400 (không 500 DataError).
+        res_service_id_overflow = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 20,
+                "budget": 80000000,
+                "services": [{"service_id": 2**63, "quantity": 1}],
+            },
+            format="json",
+        )
+        self.assertEqual(res_service_id_overflow.status_code, 400)
+        self.assertIn("services", res_service_id_overflow.data)
+
+        # 5. budget = 2^63 -> vượt PositiveBigIntegerField (bigint) -> phải trả 400.
+        res_budget_overflow = self.client.post(
+            self.url,
+            {
+                "event_date": self.wednesday.isoformat(),
+                "shift": "LUNCH",
+                "table_count": 20,
+                "budget": 2**63,
+            },
+            format="json",
+        )
+        self.assertEqual(res_budget_overflow.status_code, 400)
+        self.assertIn("budget", res_budget_overflow.data)

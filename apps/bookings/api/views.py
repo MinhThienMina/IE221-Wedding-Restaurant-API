@@ -83,15 +83,15 @@ class Reschedule(APIView):
 
 
 class RecommendationServiceItemInput(serializers.Serializer):
-    service_id = serializers.IntegerField(min_value=1)
-    quantity = serializers.IntegerField(min_value=1)
+    service_id = serializers.IntegerField(min_value=1, max_value=RecommendationEngine.MAX_ID)
+    quantity = serializers.IntegerField(min_value=1, max_value=RecommendationEngine.MAX_COUNT)
 
 
 class BookingRecommendationInput(serializers.Serializer):
     event_date = serializers.DateField()
     shift = serializers.ChoiceField(["LUNCH", "DINNER"])
-    table_count = serializers.IntegerField(min_value=1)
-    budget = serializers.IntegerField(min_value=1)
+    table_count = serializers.IntegerField(min_value=1, max_value=RecommendationEngine.MAX_COUNT)
+    budget = serializers.IntegerField(min_value=1, max_value=RecommendationEngine.MAX_AMOUNT)
     services = RecommendationServiceItemInput(many=True, required=False, default=list)
     strategy = serializers.ChoiceField(
         RecommendationEngine.STRATEGIES,
