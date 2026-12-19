@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.contrib.admin.sites import AdminSite
 from django.core.exceptions import ValidationError
@@ -7,6 +8,7 @@ from django.test import RequestFactory, SimpleTestCase
 from rest_framework.test import APITestCase
 
 from apps.pricing.admin import PricingPolicyAdmin, PromotionAdmin
+from apps.pricing.api.serializers import PricingPolicySerializer
 from apps.pricing.engine.pricing import (
     DiscountStrategy,
     FixedDiscount,
@@ -630,3 +632,102 @@ class PricingAdminAPITests(APITestCase):
         self.assertEqual(activated.pk, p2.pk)
         self.assertTrue(activated.is_active)
         self.assertFalse(p1.is_active)
+
+    def test_put_inactive_policy_preserves_active_state_after_concurrent_activate(self):
+        # A đang active, B inactive. PUT đọc B trước, sau đó B được kích hoạt đồng thời ->
+        # PUT không được ghi đè is_active của B về False làm hệ thống mất chính sách active.
+        self.client.force_authenticate(self.super_admin)
+        policy_a = PricingPolicy.objects.create(code="RACE_A1", name="Policy A", config=sample_policy_config(), is_active=True)
+        policy_b = PricingPolicy.objects.create(code="RACE_B1", name="Policy B", config=sample_policy_config(), is_active=False)
+
+        original_is_valid = PricingPolicySerializer.is_valid
+        triggered = {"done": False}
+
+        def is_valid_with_concurrent_activate(serializer_self, *args, **kwargs):
+            result = original_is_valid(serializer_self, *args, **kwargs)
+            if not triggered["done"]:
+                triggered["done"] = True
+                activate_policy(policy_b.pk)
+            return result
+
+        with patch.object(PricingPolicySerializer, "is_valid", autospec=True, side_effect=is_valid_with_concurrent_activate):
+            res = self.client.put(
+                f"{self.policy_url}{policy_b.pk}/",
+                {"code": "RACE_B1", "name": "Policy B đã sửa", "config": sample_policy_config()},
+                format="json",
+            )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["is_active"])
+        policy_a.refresh_from_db()
+        policy_b.refresh_from_db()
+        self.assertEqual(policy_b.name, "Policy B đã sửa")
+        self.assertTrue(policy_b.is_active)
+        self.assertFalse(policy_a.is_active)
+        self.assertEqual(PricingPolicy.objects.filter(is_active=True).count(), 1)
+
+    def test_put_active_policy_does_not_raise_integrity_error_after_concurrent_activate(self):
+        # A đang active, B inactive. PUT đọc A trước, sau đó B được kích hoạt đồng thời ->
+        # PUT không được ghi lại A.is_active=True (sẽ vướng unique constraint one_active_policy).
+        self.client.force_authenticate(self.super_admin)
+        policy_a = PricingPolicy.objects.create(code="RACE_A2", name="Policy A", config=sample_policy_config(), is_active=True)
+        policy_b = PricingPolicy.objects.create(code="RACE_B2", name="Policy B", config=sample_policy_config(), is_active=False)
+
+        original_is_valid = PricingPolicySerializer.is_valid
+        triggered = {"done": False}
+
+        def is_valid_with_concurrent_activate(serializer_self, *args, **kwargs):
+            result = original_is_valid(serializer_self, *args, **kwargs)
+            if not triggered["done"]:
+                triggered["done"] = True
+                activate_policy(policy_b.pk)
+            return result
+
+        with patch.object(PricingPolicySerializer, "is_valid", autospec=True, side_effect=is_valid_with_concurrent_activate):
+            res = self.client.put(
+                f"{self.policy_url}{policy_a.pk}/",
+                {"code": "RACE_A2", "name": "Policy A đã sửa", "config": sample_policy_config()},
+                format="json",
+            )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.data["is_active"])
+        policy_a.refresh_from_db()
+        policy_b.refresh_from_db()
+        self.assertEqual(policy_a.name, "Policy A đã sửa")
+        self.assertFalse(policy_a.is_active)
+        self.assertTrue(policy_b.is_active)
+        self.assertEqual(PricingPolicy.objects.filter(is_active=True).count(), 1)
+
+    def test_admin_save_model_preserves_is_active_when_saving_stale_instance(self):
+        # Django Admin mở form sửa instance cũ rồi lưu sau khi kích hoạt policy khác -> không ghi đè is_active.
+        request = RequestFactory().post("/admin/pricing/pricingpolicy/")
+        request.user = self.super_admin
+        policy_admin = PricingPolicyAdmin(PricingPolicy, AdminSite())
+
+        policy_a = PricingPolicy.objects.create(code="ADM_A", name="Admin A", config=sample_policy_config(), is_active=True)
+        policy_b = PricingPolicy.objects.create(code="ADM_B", name="Admin B", config=sample_policy_config(), is_active=False)
+
+        stale_a = PricingPolicy.objects.get(pk=policy_a.pk)
+        stale_b = PricingPolicy.objects.get(pk=policy_b.pk)
+
+        # Kích hoạt B sau khi Admin đã nạp bản cũ của cả A và B.
+        activate_policy(policy_b.pk)
+
+        # Lưu bản cũ của B (đang giữ is_active=False trong RAM) -> B vẫn phải active.
+        stale_b.name = "Admin B mới"
+        policy_admin.save_model(request, stale_b, form=None, change=True)
+        policy_b.refresh_from_db()
+        self.assertEqual(policy_b.name, "Admin B mới")
+        self.assertTrue(policy_b.is_active)
+        self.assertTrue(stale_b.is_active)
+
+        # Lưu bản cũ của A (đang giữ is_active=True trong RAM) -> không lỗi one_active_policy và A vẫn inactive.
+        stale_a.name = "Admin A mới"
+        policy_admin.save_model(request, stale_a, form=None, change=True)
+        policy_a.refresh_from_db()
+        policy_b.refresh_from_db()
+        self.assertEqual(policy_a.name, "Admin A mới")
+        self.assertFalse(policy_a.is_active)
+        self.assertFalse(stale_a.is_active)
+        self.assertTrue(policy_b.is_active)
