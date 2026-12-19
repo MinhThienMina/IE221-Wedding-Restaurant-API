@@ -78,8 +78,9 @@ flowchart LR
 
 ![Sơ đồ lớp chức năng theo Hình 4](images/so-do-lop.png)
 
-`RecommendationService` điều phối dữ liệu, `RecommendationEngine` xếp hạng phương án và `PricingEngine` tính giá. Trong đó:
-- `PricingEngine` sử dụng lớp trừu tượng `DiscountStrategy` với hai lớp triển khai `PercentDiscount` và `FixedDiscount` (áp dụng đa hình qua `calculate_discount()`); `calculate()` tính toàn bộ chi phí, tiền cọc và sinh `pricing_snapshot`, còn `calculate_refundable_amount()` đọc `refund_rules` từ `pricing_snapshot` để tính tiền hoàn cọc.
+Luồng gợi ý theo ngân sách đi qua `RecommendationService → RecommendationEngine → PricingEngine`. Trong đó:
+- **Nhóm chiến lược xếp hạng:** `RecommendationEngine` sử dụng lớp trừu tượng `RecommendationScorer` với hai lớp triển khai `BestValueScorer` (`BEST_VALUE`) và `LowestCostScorer` (`LOWEST_COST`) qua `sort_key()`.
+- **Nhóm chiến lược giảm giá:** `PricingEngine` sử dụng lớp trừu tượng `DiscountStrategy` với hai lớp triển khai `PercentDiscount` và `FixedDiscount` (áp dụng đa hình qua `calculate_discount()`); `calculate()` tính toàn bộ chi phí, tiền cọc và sinh `pricing_snapshot`, còn `calculate_refundable_amount()` đọc `refund_rules` từ `pricing_snapshot` để tính tiền hoàn cọc.
 - Quan hệ hợp thành một–nhiều giữa `WeddingRestaurant` và `Hall` thuộc mức thiết kế đề xuất.
 
 ## 4. Luồng nghiệp vụ chính
