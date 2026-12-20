@@ -1,4 +1,4 @@
-# Bước 3 · 24 endpoint
+# Bước 3 · 26 endpoint
 
 Các API bổ sung và tham số lọc được mô tả tại [Chức năng mở rộng](05-api-mo-rong.md).
 
@@ -23,6 +23,8 @@ Các ký hiệu trong cột request biểu diễn JSON sau, dấu cộng ghép c
 | Customer | POST bookings/ | Q + C | 201 `{"id":10,"status":"HOLD","total_amount":62000000}` |
 | Customer | GET bookings/ | — | 200 `[{"id":10,"status":"HOLD"}]` |
 | Customer | GET bookings/10/ | — | 200 `{"id":10,"status":"HOLD","hall_id":1,"deposit_required":18600000}` |
+| Customer | PUT bookings/10/ | table_count, menu_package_id, services, promotion_code, contact_name hoặc contact_phone. | 200 nếu đơn còn HOLD hợp lệ. Các trường không gửi giữ giá trị hiện tại. services=[] bỏ dịch vụ và promotion_code=null bỏ khuyến mãi. |
+| Customer | DELETE bookings/10/ | — | 204 nếu đơn còn HOLD hợp lệ. Đơn chuyển CANCELLED và giải phóng lịch. |
 | Customer | POST bookings/10/cancel/ | `{"reason":"Đổi kế hoạch"}` | 200 `{"status":"CANCELLED","refundable_amount":0}` |
 | Customer | GET bookings/10/payments/ | — | 200 `[{"id":31,"payment_type":"DEPOSIT","amount":18600000}]` |
 | Manager | GET manager/bookings/?event_date=2027-03-10 | — | 200 `[{"id":10,"status":"DEPOSITED"}]` |
@@ -37,6 +39,6 @@ Các ký hiệu trong cột request biểu diễn JSON sau, dấu cộng ghép c
 | Super Admin | POST admin/pricing-policies/2/activate/ | `{}` | 200 `{"id":2,"is_active":true}` |
 | Super Admin | GET admin/promotions/ | — | 200 `[{"code":"TIEC05","is_active":true}]` |
 
-Customer chỉ xem và thao tác trên đơn của mình. Super Admin có toàn bộ quyền Manager. Quản lý dùng Django Admin để thêm, sửa và ngừng cung cấp sảnh, gói thực đơn, dịch vụ. Super Admin dùng Admin để biên tập chính sách và khuyến mãi.
+Customer chỉ xem và thao tác trên đơn của mình. PUT không đổi sảnh, ngày hoặc ca. Đổi ngày và ca dùng reschedule. Customer được hủy đơn HOLD còn hạn hoặc DEPOSITED. Manager được hủy thêm đơn CONFIRMED. Hủy đơn HOLD hết hạn trả HTTP 400. Kết quả hủy cho biết số tiền có thể hoàn. Giao dịch hoàn tiền được ghi nhận qua API refund. Super Admin có toàn bộ quyền Manager. Quản lý dùng Django Admin để thêm, sửa và ngừng cung cấp sảnh, gói thực đơn, dịch vụ. Super Admin dùng Admin để biên tập chính sách và khuyến mãi.
 
 Trùng lịch trả 400 `{"code":"slot_conflict","detail":"Sảnh đã có tiệc trong ca này."}`. Thiếu JWT trả 401, sai vai trò trả 403, truy cập đơn khách khác trả 404. Ghi nhận lại cùng giao dịch trả kết quả đã lưu. Cùng khóa nhưng khác nội dung trả 409.

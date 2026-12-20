@@ -4,6 +4,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
+from apps.bookings.engine.availability import AvailabilityEngine
 from apps.bookings.models import Booking
 from apps.catalog.models import Hall
 from apps.pricing.engine.pricing import money, promotion_discount
@@ -35,7 +36,7 @@ def reschedule(user, pk, day, shift):
     ):
         raise ValidationError({"detail": "Ngày hoặc trạng thái đơn không cho phép đổi lịch."})
     slot = Booking.objects.filter(hall_id=booking.hall_id, event_date=day, shift=shift).exclude(pk=pk)
-    slot.filter(status="HOLD", hold_expires_at__lte=now).update(status="CANCELLED", cancelled_at=now, cancellation_reason="Hết hạn giữ chỗ", updated_at=now)
+    AvailabilityEngine.expire_holds(booking.hall_id, day, shift, now=now)
     if slot.exclude(status="CANCELLED").exists():
         raise ValidationError({"code": "slot_conflict", "detail": "Sảnh đã có tiệc trong ca này."})
     snapshot = booking.pricing_snapshot.copy()
