@@ -15,3 +15,5 @@ class PaymentAmountError(PaymentError):
 
 class IdempotencyConflictError(PaymentError):
     """Ngoại lệ khi tái sử dụng idempotency_key nhưng khác nội dung giao dịch (HTTP 409)."""
+
+    code = "idempotency_conflict"

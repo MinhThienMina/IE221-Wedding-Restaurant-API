@@ -40,8 +40,8 @@ class PaymentActionSerializer(serializers.ModelSerializer):
         ]
 
 
-class BasePaymentInputSerializer(serializers.Serializer):
-    """Lớp serializer đầu vào dùng chung cho các thao tác ghi nhận giao dịch."""
+class PaymentInputSerializer(serializers.Serializer):
+    """Dữ liệu đầu vào dùng chung cho ghi nhận thu cọc (DEPOSIT) và tất toán (FINAL)."""
 
     amount = serializers.IntegerField(min_value=1, max_value=MAX_BIGINT)
     method = serializers.ChoiceField(choices=["CASH", "BANK_TRANSFER"])
@@ -61,15 +61,7 @@ class BasePaymentInputSerializer(serializers.Serializer):
         return cleaned or None
 
 
-class DepositInputSerializer(BasePaymentInputSerializer):
-    """Dữ liệu đầu vào cho API ghi nhận thu cọc (DEPOSIT)."""
-
-
-class SettleInputSerializer(BasePaymentInputSerializer):
-    """Dữ liệu đầu vào cho API ghi nhận tất toán đợt cuối (FINAL)."""
-
-
-class RefundInputSerializer(BasePaymentInputSerializer):
+class RefundInputSerializer(PaymentInputSerializer):
     """Dữ liệu đầu vào cho API ghi nhận hoàn tiền (REFUND)."""
 
     original_payment_id = serializers.IntegerField(min_value=1, max_value=MAX_BIGINT)

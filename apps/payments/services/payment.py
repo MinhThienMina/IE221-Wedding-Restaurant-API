@@ -73,7 +73,7 @@ class PaymentService:
         original_payment_id,
         reference,
     ) -> bool:
-        """Đối chiếu giao dịch đã lưu theo idempotency_key với payload gửi lại."""
+        """Đối chiếu giao dịch đã lưu theo idempotency_key với payload gửi lại (bao gồm reference)."""
         return (
             existing.booking_id == booking_id
             and existing.payment_type == payment_type
@@ -111,13 +111,74 @@ class PaymentService:
             return existing
         raise IdempotencyConflictError("Khóa idempotency_key đã được dùng cho một giao dịch khác.")
 
+    @classmethod
+    def _check_replay_before_lock(
+        cls,
+        *,
+        idempotency_key: str,
+        booking_id: int,
+        payment_type: str,
+        amount: int,
+        method: str,
+        original_payment_id=None,
+        reference=None,
+    ):
+        """Kiểm tra nhanh replay cùng idempotency_key trước khi khóa Booking để tránh chờ khóa khi retry."""
+        existing = Payment.objects.select_related("booking").filter(idempotency_key=idempotency_key).first()
+        if existing is None or existing.booking_id != booking_id:
+            # Nếu booking_id khác, đi tiếp vào trong lock để bảo đảm trả 404 nếu booking_id không tồn tại.
+            return None
+        if cls._matches_idempotent_payload(
+            existing,
+            booking_id=booking_id,
+            payment_type=payment_type,
+            amount=amount,
+            method=method,
+            original_payment_id=original_payment_id,
+            reference=reference,
+        ):
+            return existing
+        raise IdempotencyConflictError("Khóa idempotency_key đã được dùng cho một giao dịch khác.")
+
     @staticmethod
-    def _booking_payment_totals(booking_id: int) -> dict:
-        """Tính tổng tiền đã thu và đã hoàn thành công của một đơn đặt tiệc."""
-        return Payment.objects.filter(booking_id=booking_id, status="SUCCESS").aggregate(
+    def successful_totals(booking) -> dict:
+        """Tính tổng thu, tổng hoàn và thực thu của các giao dịch SUCCESS trên một đơn đặt tiệc."""
+        booking_id = booking.pk if isinstance(booking, Booking) else booking
+        totals = Payment.objects.filter(booking_id=booking_id, status="SUCCESS").aggregate(
             collected=Sum("amount", filter=Q(payment_type__in=("DEPOSIT", "FINAL")), default=0),
             refunded=Sum("amount", filter=Q(payment_type="REFUND"), default=0),
         )
+        totals["net"] = totals["collected"] - totals["refunded"]
+        return totals
+
+    @staticmethod
+    def refundable_balance(booking: Booking, cancelled_at) -> int:
+        """Tính hạn mức còn được phép hoàn từ pricing_snapshot tại thời điểm hủy đơn (dùng chung cho hủy và hoàn)."""
+        if cancelled_at is None:
+            return 0
+
+        # Tách các khoản hoàn trước và từ thời điểm hủy để đồng bộ giữa cancel_booking() và refund().
+        totals = Payment.objects.filter(booking=booking, status="SUCCESS").aggregate(
+            collected=Sum("amount", filter=Q(payment_type__in=("DEPOSIT", "FINAL")), default=0),
+            refunded_before_cancel=Sum(
+                "amount",
+                filter=Q(payment_type="REFUND", paid_at__lt=cancelled_at),
+                default=0,
+            ),
+            refunded_after_cancel=Sum(
+                "amount",
+                filter=Q(payment_type="REFUND", paid_at__gte=cancelled_at),
+                default=0,
+            ),
+        )
+        net_at_cancel = max(0, totals["collected"] - totals["refunded_before_cancel"])
+        max_refundable = PricingEngine.calculate_refundable_amount(
+            booking.pricing_snapshot,
+            booking.event_date,
+            timezone.localdate(cancelled_at),
+            net_at_cancel,
+        )
+        return max(0, max_refundable - totals["refunded_after_cancel"])
 
     @classmethod
     def _insert_payment(
@@ -182,6 +243,18 @@ class PaymentService:
         normalized_key = cls._normalize_idempotency_key(idempotency_key)
         normalized_reference = cls._normalize_reference(reference)
 
+        replayed = cls._check_replay_before_lock(
+            idempotency_key=normalized_key,
+            booking_id=booking_id,
+            payment_type="DEPOSIT",
+            amount=normalized_amount,
+            method=normalized_method,
+            original_payment_id=None,
+            reference=normalized_reference,
+        )
+        if replayed is not None:
+            return replayed, False
+
         expired_hold = False
         with transaction.atomic():
             booking = get_object_or_404(Booking.objects.select_for_update(), pk=booking_id)
@@ -198,8 +271,10 @@ class PaymentService:
                 return existing, False
 
             now = timezone.now()
-            if booking.status == "HOLD" and booking.hold_expires_at <= now:
-                # Hủy HOLD hết hạn và commit trước khi trả lỗi 400 để giải phóng lịch sảnh.
+            if booking.status == "HOLD" and (
+                booking.hold_expires_at <= now or booking.event_date < timezone.localdate(now)
+            ):
+                # Hủy HOLD hết hạn hoặc quá ngày tiệc và commit trước khi trả lỗi 400 để giải phóng lịch sảnh.
                 booking.status = "CANCELLED"
                 booking.cancelled_at = now
                 booking.cancellation_reason = "Hết hạn giữ chỗ"
@@ -208,8 +283,6 @@ class PaymentService:
             else:
                 if booking.status != "HOLD":
                     raise PaymentStateError("Chỉ thu cọc được cho đơn đang ở trạng thái giữ chỗ (HOLD).")
-                if booking.event_date < timezone.localdate(now):
-                    raise PaymentStateError("Ngày tổ chức tiệc đã qua, không thể thu cọc.")
                 if Payment.objects.filter(booking=booking, payment_type="DEPOSIT", status="SUCCESS").exists():
                     raise PaymentStateError("Đơn đặt tiệc đã có giao dịch đặt cọc thành công.")
                 if normalized_amount != booking.deposit_required:
@@ -245,6 +318,18 @@ class PaymentService:
         normalized_key = cls._normalize_idempotency_key(idempotency_key)
         normalized_reference = cls._normalize_reference(reference)
 
+        replayed = cls._check_replay_before_lock(
+            idempotency_key=normalized_key,
+            booking_id=booking_id,
+            payment_type="FINAL",
+            amount=normalized_amount,
+            method=normalized_method,
+            original_payment_id=None,
+            reference=normalized_reference,
+        )
+        if replayed is not None:
+            return replayed, False
+
         with transaction.atomic():
             booking = get_object_or_404(Booking.objects.select_for_update(), pk=booking_id)
             existing = cls._find_idempotent_payment(
@@ -264,9 +349,8 @@ class PaymentService:
             if Payment.objects.filter(booking=booking, payment_type="FINAL", status="SUCCESS").exists():
                 raise PaymentStateError("Đơn đặt tiệc đã có giao dịch tất toán thành công.")
 
-            totals = cls._booking_payment_totals(booking.pk)
-            net_paid = totals["collected"] - totals["refunded"]
-            remaining = booking.total_amount - net_paid
+            totals = cls.successful_totals(booking)
+            remaining = booking.total_amount - totals["net"]
             if remaining <= 0:
                 raise PaymentAmountError("Đơn đặt tiệc không còn số tiền cần tất toán.")
             if normalized_amount != remaining:
@@ -311,6 +395,18 @@ class PaymentService:
         normalized_key = cls._normalize_idempotency_key(idempotency_key)
         normalized_reference = cls._normalize_reference(reference)
 
+        replayed = cls._check_replay_before_lock(
+            idempotency_key=normalized_key,
+            booking_id=booking_id,
+            payment_type="REFUND",
+            amount=normalized_amount,
+            method=normalized_method,
+            original_payment_id=original_payment_id,
+            reference=normalized_reference,
+        )
+        if replayed is not None:
+            return replayed, False
+
         with transaction.atomic():
             booking = get_object_or_404(Booking.objects.select_for_update(), pk=booking_id)
             existing = cls._find_idempotent_payment(
@@ -338,17 +434,8 @@ class PaymentService:
             if original_payment.payment_type not in ("DEPOSIT", "FINAL"):
                 raise PaymentError("Chỉ hoàn tiền được từ giao dịch thu cọc (DEPOSIT) hoặc tất toán (FINAL).")
 
-            # Đối soát hạn mức hoàn tối đa theo pricing_snapshot và ngày hủy giờ Việt Nam.
-            totals = cls._booking_payment_totals(booking.pk)
-            total_collected = totals["collected"]
-            total_refunded = totals["refunded"]
-            max_refundable = PricingEngine.calculate_refundable_amount(
-                booking.pricing_snapshot,
-                booking.event_date,
-                timezone.localdate(booking.cancelled_at),
-                total_collected,
-            )
-
+            # Đối soát hạn mức còn được phép hoàn từ pricing_snapshot và số tiền còn lại của giao dịch gốc.
+            remaining_refundable = cls.refundable_balance(booking, booking.cancelled_at)
             refunded_on_original = Payment.objects.filter(
                 original_payment=original_payment,
                 payment_type="REFUND",
@@ -357,9 +444,9 @@ class PaymentService:
 
             if refunded_on_original + normalized_amount > original_payment.amount:
                 raise PaymentAmountError("Tổng số tiền hoàn vượt quá số tiền của giao dịch gốc.")
-            if total_refunded + normalized_amount > max_refundable:
+            if normalized_amount > remaining_refundable:
                 raise PaymentAmountError(
-                    f"Tổng số tiền hoàn vượt quá hạn mức được phép hoàn ({max_refundable} VNĐ)."
+                    f"Tổng số tiền hoàn vượt quá hạn mức còn được phép hoàn ({remaining_refundable} VNĐ)."
                 )
 
             now = timezone.now()

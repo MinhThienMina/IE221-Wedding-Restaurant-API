@@ -324,42 +324,42 @@ class PaymentFlowIntegrationTests(PaymentFixtures, APITestCase):
         self.assertEqual(replay.status_code, 200)
         self.assertEqual(replay.data["id"], first.data["id"])
 
-        # Đổi amount -> 409
-        self.assertEqual(
-            self.client.post(
-                f"{MANAGER_BOOKINGS_URL}{booking_2.pk}/deposit/",
-                {**payload, "amount": booking_2.deposit_required + 1000},
-                format="json",
-            ).status_code,
-            409,
+        # Đổi amount -> 409 kèm mã idempotency_conflict
+        conflict_amount = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking_2.pk}/deposit/",
+            {**payload, "amount": booking_2.deposit_required + 1000},
+            format="json",
         )
-        # Đổi method -> 409
-        self.assertEqual(
-            self.client.post(
-                f"{MANAGER_BOOKINGS_URL}{booking_2.pk}/deposit/",
-                {**payload, "method": "BANK_TRANSFER"},
-                format="json",
-            ).status_code,
-            409,
+        self.assertEqual(conflict_amount.status_code, 409)
+        self.assertEqual(conflict_amount.data["code"], "idempotency_conflict")
+        self.assertIn("detail", conflict_amount.data)
+
+        # Đổi method -> 409 kèm mã idempotency_conflict
+        conflict_method = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking_2.pk}/deposit/",
+            {**payload, "method": "BANK_TRANSFER"},
+            format="json",
         )
-        # Đổi booking -> 409
-        self.assertEqual(
-            self.client.post(
-                f"{MANAGER_BOOKINGS_URL}{booking_1.pk}/deposit/",
-                payload,
-                format="json",
-            ).status_code,
-            409,
+        self.assertEqual(conflict_method.status_code, 409)
+        self.assertEqual(conflict_method.data["code"], "idempotency_conflict")
+
+        # Đổi booking -> 409 kèm mã idempotency_conflict
+        conflict_booking = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking_1.pk}/deposit/",
+            payload,
+            format="json",
         )
-        # Dùng key của DEPOSIT sang endpoint settle -> 409
-        self.assertEqual(
-            self.client.post(
-                f"{MANAGER_BOOKINGS_URL}{booking_2.pk}/settle/",
-                payload,
-                format="json",
-            ).status_code,
-            409,
+        self.assertEqual(conflict_booking.status_code, 409)
+        self.assertEqual(conflict_booking.data["code"], "idempotency_conflict")
+
+        # Dùng key của DEPOSIT sang endpoint settle -> 409 kèm mã idempotency_conflict
+        conflict_type = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking_2.pk}/settle/",
+            payload,
+            format="json",
         )
+        self.assertEqual(conflict_type.status_code, 409)
+        self.assertEqual(conflict_type.data["code"], "idempotency_conflict")
 
         # Trùng reference trên đơn mới với idempotency_key khác -> 400
         booking_3 = self.create_hold_booking(hall=self.hall, shift="DINNER")
@@ -633,20 +633,19 @@ class PaymentFlowIntegrationTests(PaymentFixtures, APITestCase):
         )
         self.assertEqual(ok_refund.status_code, 201, ok_refund.data)
 
-        # Cùng key nhưng đổi original_payment_id -> 409
-        self.assertEqual(
-            self.client.post(
-                f"{MANAGER_BOOKINGS_URL}{booking_a.pk}/refund/",
-                {
-                    "original_payment_id": dep_b,
-                    "amount": 1_575_000,
-                    "method": "CASH",
-                    "idempotency_key": ok_refund.data["idempotency_key"],
-                },
-                format="json",
-            ).status_code,
-            409,
+        # Cùng key nhưng đổi original_payment_id -> 409 kèm mã idempotency_conflict
+        conflict_refund = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking_a.pk}/refund/",
+            {
+                "original_payment_id": dep_b,
+                "amount": 1_575_000,
+                "method": "CASH",
+                "idempotency_key": ok_refund.data["idempotency_key"],
+            },
+            format="json",
         )
+        self.assertEqual(conflict_refund.status_code, 409)
+        self.assertEqual(conflict_refund.data["code"], "idempotency_conflict")
 
     def test_refund_cannot_exceed_single_original_payment_amount(self):
         # Chính sách hoàn 100%, đơn có cả DEPOSIT (3.150.000) và FINAL (7.350.000), tổng hạn mức 10.500.000
@@ -682,11 +681,87 @@ class PaymentFlowIntegrationTests(PaymentFixtures, APITestCase):
         )
         self.assertEqual(res.status_code, 400)
 
+    def test_deposit_past_event_date_hold_auto_cancels_and_commits(self):
+        booking = self.create_hold_booking()
+        past_date = timezone.localdate() - timedelta(days=1)
+        Booking.objects.filter(pk=booking.pk).update(
+            event_date=past_date,
+            hold_expires_at=timezone.now() + timedelta(hours=12),
+        )
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking.pk}/deposit/",
+            {"amount": booking.deposit_required, "method": "CASH", "idempotency_key": str(uuid4())},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "CANCELLED")
+        self.assertEqual(booking.cancellation_reason, "Hết hạn giữ chỗ")
+        self.assertIsNotNone(booking.cancelled_at)
+        self.assertFalse(Payment.objects.filter(booking=booking).exists())
+
+    def test_refundable_balance_with_prior_refund_before_cancelled_at(self):
+        # Đã thu 3.150.000 và có 1 khoản hoàn 150.000 trước khi hủy -> thực thu tại lúc hủy là 3.000.000.
+        # Hủy trước 30 ngày (tỷ lệ hoàn 80%) -> hạn mức hoàn tối đa = 2.400.000.
+        booking = self.create_hold_booking()
+        deposit, _ = PaymentService.record_deposit(
+            self.manager, booking.pk, booking.deposit_required, "BANK_TRANSFER", str(uuid4())
+        )
+        now = timezone.now()
+        Payment.objects.create(
+            booking=booking,
+            recorded_by=self.manager,
+            original_payment=deposit,
+            payment_type="REFUND",
+            method="BANK_TRANSFER",
+            status="SUCCESS",
+            amount=150_000,
+            idempotency_key=str(uuid4()),
+            paid_at=now - timedelta(hours=2),
+        )
+        Booking.objects.filter(pk=booking.pk).update(
+            status="CANCELLED",
+            cancelled_at=now - timedelta(hours=1),
+            cancellation_reason="Khách hủy sau hoàn điều chỉnh",
+        )
+        booking.refresh_from_db()
+
+        self.assertEqual(PaymentService.refundable_balance(booking, booking.cancelled_at), 2_400_000)
+
+        self.client.force_authenticate(self.manager)
+        # Hoàn 1.000.000 sau khi hủy -> còn lại 1.400.000
+        res1 = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking.pk}/refund/",
+            {
+                "original_payment_id": deposit.pk,
+                "amount": 1_000_000,
+                "method": "BANK_TRANSFER",
+                "idempotency_key": str(uuid4()),
+            },
+            format="json",
+        )
+        self.assertEqual(res1.status_code, 201, res1.data)
+        self.assertEqual(PaymentService.refundable_balance(booking, booking.cancelled_at), 1_400_000)
+
+        # Cố hoàn 1.400.001 vượt hạn mức còn lại -> 400
+        res2 = self.client.post(
+            f"{MANAGER_BOOKINGS_URL}{booking.pk}/refund/",
+            {
+                "original_payment_id": deposit.pk,
+                "amount": 1_400_001,
+                "method": "BANK_TRANSFER",
+                "idempotency_key": str(uuid4()),
+            },
+            format="json",
+        )
+        self.assertEqual(res2.status_code, 400)
+
 
 class PaymentAdminTests(PaymentFixtures, APITestCase):
-    """Kiểm thử phân quyền và khóa kế toán của PaymentAdmin trên Django Admin."""
+    """Kiểm thử phân quyền chỉ đọc hoàn toàn của PaymentAdmin trên Django Admin."""
 
-    def test_admin_permissions_readonly_success_and_no_amount_edit_or_delete(self):
+    def test_admin_is_fully_read_only_for_manager_and_super_admin(self):
         booking = self.create_hold_booking()
         success_payment, _ = PaymentService.record_deposit(
             self.manager, booking.pk, booking.deposit_required, "CASH", str(uuid4())
@@ -704,33 +779,25 @@ class PaymentAdminTests(PaymentFixtures, APITestCase):
 
         for staff_user in (self.manager, self.super_admin):
             self.client.force_login(staff_user)
-            # Xem được changelist và detail
+            # Xem được changelist và trang chi tiết của cả giao dịch SUCCESS và FAILED
             self.assertEqual(self.client.get("/admin/payments/payment/").status_code, 200)
             self.assertEqual(self.client.get(f"/admin/payments/payment/{success_payment.pk}/change/").status_code, 200)
-            # Tắt thêm mới và tắt xóa
+            self.assertEqual(self.client.get(f"/admin/payments/payment/{failed_payment.pk}/change/").status_code, 200)
+            # Tắt thêm mới, tắt sửa và tắt xóa trên toàn bộ bản ghi thanh toán
             self.assertEqual(self.client.get("/admin/payments/payment/add/").status_code, 403)
-            self.assertEqual(self.client.post(f"/admin/payments/payment/{success_payment.pk}/delete/").status_code, 403)
-            # Giao dịch SUCCESS chỉ đọc hoàn toàn (POST sửa bị chặn 403)
-            post_success = self.client.post(
-                f"/admin/payments/payment/{success_payment.pk}/change/",
-                {"method": "BANK_TRANSFER", "reference": "HACK", "amount": 1, "_save": "Save"},
-            )
-            self.assertEqual(post_success.status_code, 403)
-            success_payment.refresh_from_db()
-            self.assertEqual(success_payment.amount, booking.deposit_required)
-            self.assertEqual(success_payment.method, "CASH")
+            for payment in (success_payment, failed_payment):
+                self.assertEqual(self.client.post(f"/admin/payments/payment/{payment.pk}/delete/").status_code, 403)
+                post_res = self.client.post(
+                    f"/admin/payments/payment/{payment.pk}/change/",
+                    {"method": "BANK_TRANSFER", "reference": "", "amount": 1, "_save": "Save"},
+                )
+                self.assertEqual(post_res.status_code, 403)
 
-        # Giao dịch FAILED vẫn không thể sửa amount hoặc status qua Admin
-        self.client.force_login(self.super_admin)
-        post_failed = self.client.post(
-            f"/admin/payments/payment/{failed_payment.pk}/change/",
-            {"method": "BANK_TRANSFER", "reference": "NOTE-1", "amount": 999, "status": "SUCCESS", "_save": "Save"},
-        )
-        self.assertEqual(post_failed.status_code, 302)
+        success_payment.refresh_from_db()
         failed_payment.refresh_from_db()
+        self.assertEqual(success_payment.amount, booking.deposit_required)
         self.assertEqual(failed_payment.amount, 1_000_000)
         self.assertEqual(failed_payment.status, "FAILED")
-        self.assertEqual(failed_payment.reference, "NOTE-1")
 
 
 class PaymentConcurrencyTests(PaymentFixtures, APITransactionTestCase):

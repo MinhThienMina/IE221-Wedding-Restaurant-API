@@ -6,7 +6,7 @@ from apps.users.models import User
 
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
-    """Quản trị lịch sử thanh toán trên Django Admin: chỉ đọc với giao dịch SUCCESS, tắt sửa số tiền và tắt xóa."""
+    """Quản trị lịch sử thanh toán trên Django Admin: chỉ đọc hoàn toàn để bảo toàn đối soát kế toán."""
 
     list_display = (
         "id",
@@ -21,17 +21,6 @@ class PaymentAdmin(admin.ModelAdmin):
     list_filter = ("payment_type", "status", "method", "paid_at")
     search_fields = ("booking__code", "reference", "idempotency_key")
     list_select_related = ("booking", "recorded_by", "original_payment")
-    readonly_fields = (
-        "booking",
-        "recorded_by",
-        "original_payment",
-        "payment_type",
-        "status",
-        "amount",
-        "idempotency_key",
-        "paid_at",
-        "created_at",
-    )
 
     @staticmethod
     def _is_active_manager(user):
@@ -53,10 +42,8 @@ class PaymentAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        # Giao dịch đã thành công (SUCCESS) chỉ đọc hoàn toàn để bảo toàn đối soát kế toán.
-        if obj is not None and obj.status == "SUCCESS":
-            return False
-        return self._is_active_manager(request.user) or super().has_change_permission(request, obj)
+        # Toàn bộ bản ghi thanh toán chỉ đọc trên Admin (đồng bộ với BookingAdmin).
+        return False
 
     def has_delete_permission(self, request, obj=None):
         # Không cho xóa giao dịch thanh toán để bảo toàn lịch sử đối soát kế toán.

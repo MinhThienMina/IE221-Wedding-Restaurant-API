@@ -2,7 +2,7 @@ from django.db.models import Q, Sum
 from django.db.models.functions import TruncDate, TruncMonth
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -14,19 +14,11 @@ from apps.pricing.exceptions import PricingError
 from apps.users.permissions import IsManager
 
 from .serializers import (
-    DepositInputSerializer,
     PaymentActionSerializer,
+    PaymentInputSerializer,
     PaymentSerializer,
     RefundInputSerializer,
-    SettleInputSerializer,
 )
-
-
-class ConflictAPIException(APIException):
-    """Ngoại lệ DRF trả mã HTTP 409 Conflict khi xung đột idempotency_key."""
-
-    status_code = status.HTTP_409_CONFLICT
-    default_code = "idempotency_conflict"
 
 
 class PaymentErrorsMixin:
@@ -34,8 +26,11 @@ class PaymentErrorsMixin:
 
     def handle_exception(self, exc):
         if isinstance(exc, IdempotencyConflictError):
-            exc = ConflictAPIException({"detail": str(exc)})
-        elif isinstance(exc, (PaymentError, PricingError)):
+            return Response(
+                {"code": exc.code, "detail": str(exc)},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if isinstance(exc, (PaymentError, PricingError)):
             exc = ValidationError({"detail": str(exc)})
         return super().handle_exception(exc)
 
@@ -69,12 +64,9 @@ class PaymentList(APIView):
 class Summary(APIView):
     def get(self, request, pk):
         booking = visible_booking(request.user, pk)
-        qs = Payment.objects.filter(booking=booking)
-        result = qs.filter(status="SUCCESS").aggregate(**totals())
-        net = result["collected"] - result["refunded"]
-        return Response(
-            dict(**result, net=net, remaining=0 if booking.status == "CANCELLED" else max(0, booking.total_amount - net))
-        )
+        result = PaymentService.successful_totals(booking)
+        remaining = 0 if booking.status == "CANCELLED" else max(0, booking.total_amount - result["net"])
+        return Response({**result, "remaining": remaining})
 
 
 class Revenue(APIView):
@@ -109,7 +101,7 @@ class RecordDepositView(PaymentErrorsMixin, APIView):
 
     def post(self, request, pk):
         get_object_or_404(Booking.objects.only("pk"), pk=pk)
-        serializer = DepositInputSerializer(data=request.data)
+        serializer = PaymentInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         payment, created = PaymentService.record_deposit(
             manager=request.user,
@@ -127,7 +119,7 @@ class SettleBookingView(PaymentErrorsMixin, APIView):
 
     def post(self, request, pk):
         get_object_or_404(Booking.objects.only("pk"), pk=pk)
-        serializer = SettleInputSerializer(data=request.data)
+        serializer = PaymentInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         payment, created = PaymentService.settle(
             manager=request.user,
