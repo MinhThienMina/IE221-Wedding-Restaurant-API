@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import status
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -20,6 +21,20 @@ from .serializers import (
 class ActivePolicy(APIView):
     """Xem chính sách giá hiện hành (yêu cầu đã đăng nhập JWT)."""
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Xem chính sách giá đang áp dụng",
+        responses={
+            200: inline_serializer(
+                name="ActivePolicyResponse",
+                fields={
+                    "code": serializers.CharField(),
+                    "name": serializers.CharField(),
+                    "config": serializers.JSONField(),
+                },
+            )
+        },
+    )
     def get(self, request):
         try:
             policy = get_active_policy()
@@ -31,6 +46,20 @@ class ActivePolicy(APIView):
 class CheckPromotion(APIView):
     """Kiểm tra tính hợp lệ và số tiền giảm dự kiến của mã khuyến mãi."""
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Kiểm tra hợp lệ và mức giảm của mã khuyến mãi",
+        request=PromotionCheckInputSerializer,
+        responses={
+            200: inline_serializer(
+                name="PromotionCheckResponse",
+                fields={
+                    "valid": serializers.BooleanField(),
+                    "discount_amount": serializers.IntegerField(),
+                },
+            )
+        },
+    )
     def post(self, request):
         serializer = PromotionCheckInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -55,11 +84,23 @@ class PricingPolicyListCreateView(APIView):
 
     permission_classes = [IsSuperAdmin]
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Danh sách chính sách giá (Super Admin)",
+        operation_id="admin_pricing_policies_list",
+        responses={200: PricingPolicySerializer(many=True)},
+    )
     def get(self, request):
         policies = PricingPolicy.objects.order_by("id")
         serializer = PricingPolicySerializer(policies, many=True)
         return Response(serializer.data)
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Tạo chính sách giá mới (Super Admin)",
+        request=PricingPolicySerializer,
+        responses={201: PricingPolicySerializer},
+    )
     def post(self, request):
         serializer = PricingPolicySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -72,10 +113,22 @@ class PricingPolicyDetailView(APIView):
 
     permission_classes = [IsSuperAdmin]
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Chi tiết chính sách giá (Super Admin)",
+        operation_id="admin_pricing_policies_retrieve",
+        responses={200: PricingPolicySerializer},
+    )
     def get(self, request, pk):
         policy = get_object_or_404(PricingPolicy, pk=pk)
         return Response(PricingPolicySerializer(policy).data)
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Cập nhật chính sách giá (Super Admin)",
+        request=PricingPolicySerializer,
+        responses={200: PricingPolicySerializer},
+    )
     def put(self, request, pk):
         # Bọc toàn bộ đọc-kiểm tra-lưu trong transaction kèm khóa bản ghi để tránh race condition với /activate/.
         with transaction.atomic():
@@ -91,6 +144,12 @@ class PricingPolicyActivateView(APIView):
 
     permission_classes = [IsSuperAdmin]
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Kích hoạt chính sách giá (Super Admin)",
+        request=None,
+        responses={200: PricingPolicySerializer},
+    )
     def post(self, request, pk):
         policy = activate_policy(pk)
         return Response(PricingPolicySerializer(policy).data, status=status.HTTP_200_OK)
@@ -101,11 +160,23 @@ class PromotionListCreateView(APIView):
 
     permission_classes = [IsSuperAdmin]
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Danh sách mã khuyến mãi (Super Admin)",
+        operation_id="admin_promotions_list",
+        responses={200: PromotionSerializer(many=True)},
+    )
     def get(self, request):
         promotions = Promotion.objects.order_by("id")
         serializer = PromotionSerializer(promotions, many=True)
         return Response(serializer.data)
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Tạo mã khuyến mãi mới (Super Admin)",
+        request=PromotionSerializer,
+        responses={201: PromotionSerializer},
+    )
     def post(self, request):
         serializer = PromotionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -118,10 +189,22 @@ class PromotionDetailView(APIView):
 
     permission_classes = [IsSuperAdmin]
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Chi tiết mã khuyến mãi (Super Admin)",
+        operation_id="admin_promotions_retrieve",
+        responses={200: PromotionSerializer},
+    )
     def get(self, request, pk):
         promotion = get_object_or_404(Promotion, pk=pk)
         return Response(PromotionSerializer(promotion).data)
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Cập nhật mã khuyến mãi (Super Admin)",
+        request=PromotionSerializer,
+        responses={200: PromotionSerializer},
+    )
     def put(self, request, pk):
         promotion = get_object_or_404(Promotion, pk=pk)
         serializer = PromotionSerializer(promotion, data=request.data)
@@ -129,6 +212,11 @@ class PromotionDetailView(APIView):
         updated_promotion = serializer.save()
         return Response(PromotionSerializer(updated_promotion).data)
 
+    @extend_schema(
+        tags=["Chính sách giá & Khuyến mãi"],
+        summary="Ngừng áp dụng / xóa mềm mã khuyến mãi (Super Admin)",
+        responses={204: None},
+    )
     def delete(self, request, pk):
         deactivate_promotion(pk)
         return Response(status=status.HTTP_204_NO_CONTENT)

@@ -1,4 +1,5 @@
 from datetime import date
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema, inline_serializer
 from rest_framework import generics, serializers
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
@@ -26,6 +27,24 @@ class Pages(PageNumberPagination):
     max_page_size = 100
 
 
+@extend_schema(
+    tags=["Đặt tiệc"],
+    parameters=[
+        OpenApiParameter(
+            name="status",
+            type=OpenApiTypes.STR,
+            location=OpenApiParameter.QUERY,
+            enum=Booking.STATES,
+            description="Lọc theo trạng thái đơn đặt tiệc.",
+        ),
+        OpenApiParameter(
+            name="event_date",
+            type=OpenApiTypes.DATE,
+            location=OpenApiParameter.QUERY,
+            description="Lọc theo ngày tổ chức tiệc (YYYY-MM-DD).",
+        ),
+    ],
+)
 class BookingList(BookingCreationMixin, generics.ListAPIView):
     permission_classes = [IsCustomer]
     serializer_class = BookingSerializer
@@ -48,11 +67,25 @@ class BookingList(BookingCreationMixin, generics.ListAPIView):
         return super().paginate_queryset(queryset)
 
 
+@extend_schema(tags=["Quản lý đặt tiệc"], summary="Danh sách toàn bộ đơn đặt tiệc (Manager)")
 class ManagerBookings(BookingList):
     permission_classes = [IsManager]
     http_method_names = ["get", "head", "options"]
 
 
+@extend_schema(
+    tags=["Quản lý đặt tiệc"],
+    summary="Lịch đặt tiệc theo tháng (Manager)",
+    parameters=[
+        OpenApiParameter(
+            name="month",
+            type=OpenApiTypes.STR,
+            location=OpenApiParameter.QUERY,
+            required=True,
+            description="Tháng cần xem theo định dạng YYYY-MM.",
+        ),
+    ],
+)
 class MonthlyCalendar(ManagerBookings):
     def get_queryset(self):
         month = self.request.query_params.get("month","")
@@ -66,6 +99,15 @@ class MonthlyCalendar(ManagerBookings):
 class ExtendHold(APIView):
     permission_classes = [IsManager]
 
+    @extend_schema(
+        tags=["Quản lý đặt tiệc"],
+        summary="Gia hạn thời gian giữ chỗ HOLD (Manager)",
+        request=inline_serializer(
+            name="ExtendHoldInput",
+            fields={"minutes": serializers.IntegerField(min_value=1, max_value=1440)},
+        ),
+        responses={200: BookingSerializer},
+    )
     def post(self, request, pk):
         minutes = serializers.IntegerField(min_value=1,max_value=1440).run_validation(request.data.get("minutes"))
         return Response(BookingSerializer(extend_hold(pk, minutes)).data)
@@ -77,6 +119,12 @@ class RescheduleInput(serializers.Serializer):
 
 
 class Reschedule(APIView):
+    @extend_schema(
+        tags=["Đặt tiệc"],
+        summary="Đổi ngày hoặc ca tổ chức tiệc",
+        request=RescheduleInput,
+        responses={200: BookingSerializer},
+    )
     def post(self, request, pk):
         form = RescheduleInput(data=request.data)
         form.is_valid(raise_exception=True)
@@ -108,6 +156,21 @@ class BookingRecommendationView(APIView):
 
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        tags=["Đặt tiệc"],
+        summary="Gợi ý phương án đặt tiệc tối ưu theo ngân sách",
+        request=BookingRecommendationInput,
+        responses={
+            200: inline_serializer(
+                name="BookingRecommendationResponse",
+                fields={
+                    "query": serializers.JSONField(),
+                    "recommendations": serializers.ListField(child=serializers.JSONField()),
+                    "alternative_slots": serializers.ListField(child=serializers.JSONField()),
+                },
+            )
+        },
+    )
     def post(self, request):
         form = BookingRecommendationInput(data=request.data)
         form.is_valid(raise_exception=True)
