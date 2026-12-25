@@ -1,6 +1,7 @@
 from django.db.models import Q, Sum
 from django.db.models.functions import TruncDate, TruncMonth
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema, inline_serializer
 from rest_framework import serializers, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
@@ -50,6 +51,25 @@ def totals():
 
 
 class PaymentList(APIView):
+    @extend_schema(
+        tags=["Thanh toán & Doanh thu"],
+        summary="Lịch sử giao dịch của một đơn đặt tiệc",
+        parameters=[
+            OpenApiParameter(
+                name="payment_type",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                enum=["DEPOSIT", "FINAL", "REFUND"],
+            ),
+            OpenApiParameter(
+                name="status",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                enum=["PENDING", "SUCCESS", "FAILED"],
+            ),
+        ],
+        responses={200: PaymentSerializer(many=True)},
+    )
     def get(self, request, pk):
         qs = Payment.objects.filter(booking=visible_booking(request.user, pk))
         for key in ["payment_type", "status"]:
@@ -62,6 +82,21 @@ class PaymentList(APIView):
 
 
 class Summary(APIView):
+    @extend_schema(
+        tags=["Thanh toán & Doanh thu"],
+        summary="Tổng hợp thu, hoàn và số tiền còn lại của đơn đặt tiệc",
+        responses={
+            200: inline_serializer(
+                name="PaymentSummaryResponse",
+                fields={
+                    "collected": serializers.IntegerField(),
+                    "refunded": serializers.IntegerField(),
+                    "net": serializers.IntegerField(),
+                    "remaining": serializers.IntegerField(),
+                },
+            )
+        },
+    )
     def get(self, request, pk):
         booking = visible_booking(request.user, pk)
         result = PaymentService.successful_totals(booking)
@@ -72,6 +107,43 @@ class Summary(APIView):
 class Revenue(APIView):
     permission_classes = [IsManager]
 
+    @extend_schema(
+        tags=["Thanh toán & Doanh thu"],
+        summary="Báo cáo doanh thu thực thu theo ngày hoặc tháng (Manager)",
+        parameters=[
+            OpenApiParameter(
+                name="period",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                enum=["day", "month"],
+                description="Kỳ gom nhóm doanh thu (mặc định day).",
+            ),
+            OpenApiParameter(
+                name="start",
+                type=OpenApiTypes.DATE,
+                location=OpenApiParameter.QUERY,
+                description="Ngày bắt đầu lọc (YYYY-MM-DD).",
+            ),
+            OpenApiParameter(
+                name="end",
+                type=OpenApiTypes.DATE,
+                location=OpenApiParameter.QUERY,
+                description="Ngày kết thúc lọc (YYYY-MM-DD).",
+            ),
+        ],
+        responses={
+            200: inline_serializer(
+                name="RevenueItemResponse",
+                fields={
+                    "period": serializers.CharField(),
+                    "collected": serializers.IntegerField(),
+                    "refunded": serializers.IntegerField(),
+                    "net": serializers.IntegerField(),
+                },
+                many=True,
+            )
+        },
+    )
     def get(self, request):
         params = request.query_params
         period = serializers.ChoiceField(["day", "month"]).run_validation(params.get("period", "day"))
@@ -99,6 +171,12 @@ class RecordDepositView(PaymentErrorsMixin, APIView):
 
     permission_classes = [IsManager]
 
+    @extend_schema(
+        tags=["Thanh toán & Doanh thu"],
+        summary="Ghi nhận thu cọc (HOLD -> DEPOSITED, chống thu trùng idempotency_key)",
+        request=PaymentInputSerializer,
+        responses={201: PaymentActionSerializer, 200: PaymentActionSerializer},
+    )
     def post(self, request, pk):
         get_object_or_404(Booking.objects.only("pk"), pk=pk)
         serializer = PaymentInputSerializer(data=request.data)
@@ -117,6 +195,12 @@ class SettleBookingView(PaymentErrorsMixin, APIView):
 
     permission_classes = [IsManager]
 
+    @extend_schema(
+        tags=["Thanh toán & Doanh thu"],
+        summary="Ghi nhận tất toán đợt cuối (CONFIRMED -> COMPLETED)",
+        request=PaymentInputSerializer,
+        responses={201: PaymentActionSerializer, 200: PaymentActionSerializer},
+    )
     def post(self, request, pk):
         get_object_or_404(Booking.objects.only("pk"), pk=pk)
         serializer = PaymentInputSerializer(data=request.data)
@@ -135,6 +219,12 @@ class RefundPaymentView(PaymentErrorsMixin, APIView):
 
     permission_classes = [IsManager]
 
+    @extend_schema(
+        tags=["Thanh toán & Doanh thu"],
+        summary="Ghi nhận hoàn tiền cho đơn đã hủy theo hạn mức pricing_snapshot",
+        request=RefundInputSerializer,
+        responses={201: PaymentActionSerializer, 200: PaymentActionSerializer},
+    )
     def post(self, request, pk):
         get_object_or_404(Booking.objects.only("pk"), pk=pk)
         serializer = RefundInputSerializer(data=request.data)

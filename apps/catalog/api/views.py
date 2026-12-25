@@ -1,15 +1,13 @@
+from django.db.models import BigIntegerField
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
+from rest_framework import filters, serializers
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny
 from apps.catalog.models import ExtraService, Hall, MenuPackage
 from apps.catalog.services.catalog import active_items
 from .serializers import ExtraServiceSerializer, HallSerializer, MenuPackageSerializer
-
-
-from django.db.models import BigIntegerField
-from django.db.models.functions import Cast
-from django.db.models.fields.json import KeyTextTransform
-from rest_framework import filters, serializers
-
 
 
 class CatalogList(ListAPIView):
@@ -29,12 +27,25 @@ class CatalogList(ListAPIView):
         return qs
 
 
+@extend_schema(
+    tags=["Danh mục"],
+    summary="Danh sách sảnh tiệc đang hoạt động",
+    parameters=[
+        OpenApiParameter(
+            name="tables",
+            type=OpenApiTypes.INT,
+            location=OpenApiParameter.QUERY,
+            description="Lọc sảnh có sức chứa phù hợp số bàn (>= 1).",
+        ),
+    ],
+)
 class HallList(CatalogList):
     permission_classes = [AllowAny]
     serializer_class = HallSerializer
     queryset = active_items(Hall)
 
 
+@extend_schema(tags=["Danh mục"], summary="Danh sách gói thực đơn đang hoạt động")
 class MenuPackageList(CatalogList):
     price_key = "base_price_per_table"
     ordering_fields = ["price", "name"]
@@ -43,6 +54,7 @@ class MenuPackageList(CatalogList):
     queryset = active_items(MenuPackage)
 
 
+@extend_schema(tags=["Danh mục"], summary="Danh sách dịch vụ cộng thêm đang hoạt động")
 class ExtraServiceList(CatalogList):
     price_key = "unit_price"
     ordering_fields = ["price", "name"]

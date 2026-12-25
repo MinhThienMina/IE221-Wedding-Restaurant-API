@@ -1,4 +1,5 @@
-from rest_framework import generics, status
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema, inline_serializer
+from rest_framework import generics, serializers, status
 from rest_framework.filters import SearchFilter
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -13,6 +14,17 @@ from .serializers import AccountSerializer, RegistrationSerializer, RoleSerializ
 class RegisterView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        tags=["Xác thực & Tài khoản"],
+        summary="Đăng ký tài khoản khách hàng",
+        request=RegistrationSerializer,
+        responses={
+            201: inline_serializer(
+                name="RegisterResponse",
+                fields={"id": serializers.IntegerField(), "role": serializers.CharField()},
+            )
+        },
+    )
     def post(self, request):
         serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -20,6 +32,19 @@ class RegisterView(APIView):
         return Response({"id": user.pk, "role": user.role}, status=status.HTTP_201_CREATED)
 
 
+@extend_schema(
+    tags=["Xác thực & Tài khoản"],
+    summary="Danh sách tài khoản (Super Admin)",
+    parameters=[
+        OpenApiParameter(
+            name="role",
+            type=OpenApiTypes.STR,
+            location=OpenApiParameter.QUERY,
+            description="Lọc theo vai trò (CUSTOMER, MANAGER, SUPER_ADMIN).",
+            enum=[choice[0] for choice in User.Role.choices],
+        ),
+    ],
+)
 class AccountList(generics.ListAPIView):
     permission_classes = [IsSuperAdmin]
     queryset = User.objects.order_by("id")
@@ -37,6 +62,12 @@ class AccountList(generics.ListAPIView):
 class AccountRoleView(APIView):
     permission_classes = [IsSuperAdmin]
 
+    @extend_schema(
+        tags=["Xác thực & Tài khoản"],
+        summary="Phân quyền hoặc khóa/mở tài khoản (Super Admin)",
+        request=RoleSerializer,
+        responses={200: RoleSerializer},
+    )
     def patch(self, request, pk):
         serializer = RoleSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)

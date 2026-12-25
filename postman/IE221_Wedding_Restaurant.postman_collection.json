@@ -1,0 +1,2519 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-2210-4e7a-8b1c-ie221weddingapi",
+    "name": "IE221 - Web API Quản lý Nhà hàng Tiệc cưới (E2E Demo)",
+    "description": "Bộ kiểm thử E2E theo kịch bản demo 8 phút của đồ án IE221: Auth & Phân quyền -> Danh mục & Lịch trống -> Luồng đặt tiệc chuẩn -> Điểm nhấn kỹ thuật (slot_conflict, idempotency_key, refund từ pricing_snapshot, reschedule, calendar, revenue) -> Quản trị Super Admin.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.environment.get('happy_event_date')) {",
+          "    function formatDate(d) {",
+          "        const yyyy = d.getFullYear();",
+          "        const mm = String(d.getMonth() + 1).padStart(2, '0');",
+          "        const dd = String(d.getDate()).padStart(2, '0');",
+          "        return `${yyyy}-${mm}-${dd}`;",
+          "    }",
+          "    function addDays(base, days) {",
+          "        const d = new Date(base.getTime());",
+          "        d.setDate(d.getDate() + days);",
+          "        return d;",
+          "    }",
+          "    const now = new Date();",
+          "    const stamp = String(Date.now());",
+          "    const offset = 65 + (Math.floor(Date.now() / 1000) % 68) * 4;",
+          "    const happyDate = formatDate(addDays(now, offset));",
+          "    const cancelDate = formatDate(addDays(now, offset + 1));",
+          "    const reschDate = formatDate(addDays(now, offset + 2));",
+          "    const reschNewDate = formatDate(addDays(now, offset + 3));",
+          "    pm.environment.set('demo_username', `khach_demo_${stamp.slice(-6)}`);",
+          "    pm.environment.set('demo_email', `khach_demo_${stamp.slice(-6)}@nhahangtieccuoi.vn`);",
+          "    pm.environment.set('happy_event_date', happyDate);",
+          "    pm.environment.set('cancel_event_date', cancelDate);",
+          "    pm.environment.set('reschedule_event_date', reschDate);",
+          "    pm.environment.set('reschedule_new_date', reschNewDate);",
+          "    pm.environment.set('calendar_month', happyDate.slice(0, 7));",
+          "    pm.environment.set('promo_start_date', formatDate(now));",
+          "    pm.environment.set('promo_end_date', formatDate(addDays(now, 180)));",
+          "    pm.environment.set('created_promo_code', `KMDEMO${stamp.slice(-6)}`);",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth & Phân quyền",
+      "item": [
+        {
+          "name": "1.1 Đăng ký tài khoản khách hàng mới",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/register/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{demo_username}}\",\n  \"password\": \"{{demo_password}}\",\n  \"email\": \"{{demo_email}}\",\n  \"phone\": \"0909888777\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function formatDate(d) {",
+                  "    const yyyy = d.getFullYear();",
+                  "    const mm = String(d.getMonth() + 1).padStart(2, '0');",
+                  "    const dd = String(d.getDate()).padStart(2, '0');",
+                  "    return `${yyyy}-${mm}-${dd}`;",
+                  "}",
+                  "function addDays(base, days) {",
+                  "    const d = new Date(base.getTime());",
+                  "    d.setDate(d.getDate() + days);",
+                  "    return d;",
+                  "}",
+                  "const now = new Date();",
+                  "const stamp = String(Date.now());",
+                  "const offset = 65 + (Math.floor(Date.now() / 1000) % 68) * 4;",
+                  "const happyDate = formatDate(addDays(now, offset));",
+                  "const cancelDate = formatDate(addDays(now, offset + 1));",
+                  "const reschDate = formatDate(addDays(now, offset + 2));",
+                  "const reschNewDate = formatDate(addDays(now, offset + 3));",
+                  "pm.environment.set('demo_username', `khach_demo_${stamp.slice(-6)}`);",
+                  "pm.environment.set('demo_email', `khach_demo_${stamp.slice(-6)}@nhahangtieccuoi.vn`);",
+                  "pm.environment.set('happy_event_date', happyDate);",
+                  "pm.environment.set('cancel_event_date', cancelDate);",
+                  "pm.environment.set('reschedule_event_date', reschDate);",
+                  "pm.environment.set('reschedule_new_date', reschNewDate);",
+                  "pm.environment.set('calendar_month', happyDate.slice(0, 7));",
+                  "pm.environment.set('promo_start_date', formatDate(now));",
+                  "pm.environment.set('promo_end_date', formatDate(addDays(now, 180)));",
+                  "pm.environment.set('created_promo_code', `KMDEMO${stamp.slice(-6)}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created khi đăng ký tài khoản', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Tài khoản mới có vai trò CUSTOMER và có id', function () {",
+                  "    pm.expect(json.role).to.eql('CUSTOMER');",
+                  "    pm.expect(json.id).to.be.a('number');",
+                  "});",
+                  "pm.environment.set('demo_user_id', json.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 Đăng nhập Customer (khach1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/token/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "token",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{customer_username}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK khi đăng nhập Customer', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Trả đầy đủ access và refresh token', function () {",
+                  "    pm.expect(json.access).to.be.a('string').and.not.empty;",
+                  "    pm.expect(json.refresh).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.environment.set('customer_token', json.access);",
+                  "pm.environment.set('access_token', json.access);",
+                  "pm.environment.set('refresh_token', json.refresh);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 Đăng nhập Manager (quanly)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/token/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "token",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{manager_username}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK khi đăng nhập Manager', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.expect(json.access).to.be.a('string').and.not.empty;",
+                  "pm.environment.set('manager_token', json.access);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 Đăng nhập Super Admin (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/token/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "token",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{admin_username}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK khi đăng nhập Super Admin', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.expect(json.access).to.be.a('string').and.not.empty;",
+                  "pm.environment.set('admin_token', json.access);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.5 Xem hồ sơ cá nhân (Customer)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/me/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và đúng thông tin khach1', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.username).to.eql(pm.environment.get('customer_username'));",
+                  "    pm.expect(json.role).to.eql('CUSTOMER');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.6 Kiểm thử 401 khi thiếu token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/users/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 401 Unauthorized khi không gửi JWT', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.7 Kiểm thử 403 khi sai vai trò (Customer gọi Admin API)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/users/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 403 Forbidden khi Customer gọi API quản trị', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.8 Super Admin phân quyền user lên MANAGER",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/users/{{demo_user_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{demo_user_id}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"MANAGER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và đồng bộ vai trò MANAGER + is_staff', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.role).to.eql('MANAGER');",
+                  "    pm.expect(json.is_staff).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Danh mục & Lịch trống (Public)",
+      "item": [
+        {
+          "name": "2.1 Xem sảnh tiệc lọc theo số bàn (30 bàn)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/halls/?tables=30",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "halls",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "tables",
+                  "value": "30"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và danh sách sảnh phù hợp 30 bàn', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const list = pm.response.json();",
+                  "    pm.expect(list).to.be.an('array').that.is.not.empty;",
+                  "    list.forEach(function (hall) {",
+                  "        pm.expect(hall.min_tables).to.be.at.most(30);",
+                  "        pm.expect(hall.max_tables).to.be.at.least(30);",
+                  "    });",
+                  "    pm.environment.set('hall_id', list[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 Xem gói thực đơn sắp xếp theo giá tăng dần",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/menu-packages/?ordering=price",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "menu-packages",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "ordering",
+                  "value": "price"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và thực đơn sắp xếp đúng theo giá VNĐ', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const list = pm.response.json();",
+                  "    pm.expect(list).to.be.an('array').that.is.not.empty;",
+                  "    for (let i = 1; i < list.length; i++) {",
+                  "        pm.expect(list[i].price_config.base_price_per_table)",
+                  "            .to.be.at.least(list[i - 1].price_config.base_price_per_table);",
+                  "    }",
+                  "    pm.environment.set('menu_package_id', list[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.3 Xem dịch vụ cộng thêm (đủ 3 đơn vị PACKAGE/HOUR/UNIT)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/extra-services/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "extra-services",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và có đủ 3 đơn vị PACKAGE, HOUR, UNIT', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const list = pm.response.json();",
+                  "    pm.expect(list.length).to.be.at.least(6);",
+                  "    const units = new Set(list.map(s => s.unit));",
+                  "    pm.expect(units.has('PACKAGE')).to.eql(true);",
+                  "    pm.expect(units.has('HOUR')).to.eql(true);",
+                  "    pm.expect(units.has('UNIT')).to.eql(true);",
+                  "    pm.environment.set('service_id', list[0].id);",
+                  "    pm.environment.set('service_2_id', list[1].id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4 Kiểm tra lịch trống theo ngày & ca (availability)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/availability/?event_date={{happy_event_date}}&shift=DINNER",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "availability",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "event_date",
+                  "value": "{{happy_event_date}}"
+                },
+                {
+                  "key": "shift",
+                  "value": "DINNER"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và sảnh đã chọn đang trống', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const list = pm.response.json();",
+                  "    const hallId = Number(pm.environment.get('hall_id'));",
+                  "    const found = list.find(item => item.hall_id === hallId);",
+                  "    pm.expect(found).to.not.be.undefined;",
+                  "    pm.expect(found.available).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 Gợi ý phương án đặt tiệc theo ngân sách (recommend)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/recommend/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                "recommend",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_date\": \"{{happy_event_date}}\",\n  \"shift\": \"DINNER\",\n  \"table_count\": 30,\n  \"budget\": 250000000,\n  \"strategy\": \"BEST_VALUE\",\n  \"limit\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và gợi ý nằm trong ngân sách', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.recommendations).to.be.an('array').that.is.not.empty;",
+                  "    pm.expect(json.recommendations[0].total_amount).to.be.at.most(250000000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Luồng đặt tiệc chuẩn (Happy Path)",
+      "item": [
+        {
+          "name": "3.1 Kiểm tra mã khuyến mãi UUDAI10",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/pricing/promotions/check/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "promotions",
+                "check",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"UUDAI10\",\n  \"event_date\": \"{{happy_event_date}}\",\n  \"subtotal\": 120000000,\n  \"table_count\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và mã UUDAI10 hợp lệ', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.valid).to.eql(true);",
+                  "    pm.expect(json.discount_amount).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 Báo giá đặt tiệc (quote)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/quote/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                "quote",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hall_id\": {{hall_id}},\n  \"event_date\": \"{{happy_event_date}}\",\n  \"shift\": \"DINNER\",\n  \"table_count\": 30,\n  \"menu_package_id\": {{menu_package_id}},\n  \"services\": [\n    {\"service_id\": {{service_id}}, \"quantity\": 1}\n  ],\n  \"promotion_code\": \"UUDAI10\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và khớp công thức tổng tiền VNĐ', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const q = pm.response.json();",
+                  "    pm.expect(q.total_amount).to.eql(",
+                  "        q.menu_subtotal + q.service_subtotal + q.surcharge_amount - q.discount_amount",
+                  "    );",
+                  "    pm.expect(q.deposit_required).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 Tạo đơn giữ chỗ (HOLD)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hall_id\": {{hall_id}},\n  \"event_date\": \"{{happy_event_date}}\",\n  \"shift\": \"DINNER\",\n  \"table_count\": 30,\n  \"menu_package_id\": {{menu_package_id}},\n  \"services\": [\n    {\"service_id\": {{service_id}}, \"quantity\": 1}\n  ],\n  \"promotion_code\": \"UUDAI10\",\n  \"contact_name\": \"Trần Thị Lan Anh\",\n  \"contact_phone\": \"0901000003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created với trạng thái HOLD', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(b.status).to.eql('HOLD');",
+                  "    pm.expect(b.deposit_required).to.be.above(0);",
+                  "    pm.environment.set('booking_id', b.id);",
+                  "    pm.environment.set('booking_total', b.total_amount);",
+                  "    pm.environment.set('deposit_required', b.deposit_required);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.4 Sửa đơn giữ chỗ (PUT tăng lên 32 bàn & thêm dịch vụ)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/{{booking_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                "{{booking_id}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"table_count\": 32,\n  \"services\": [\n    {\"service_id\": {{service_id}}, \"quantity\": 1},\n    {\"service_id\": {{service_2_id}}, \"quantity\": 1}\n  ],\n  \"promotion_code\": \"UUDAI10\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và cập nhật lại báo giá cho 32 bàn', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(b.table_count).to.eql(32);",
+                  "    pm.expect(b.services.length).to.eql(2);",
+                  "    pm.environment.set('booking_total', b.total_amount);",
+                  "    pm.environment.set('deposit_required', b.deposit_required);",
+                  "    pm.environment.set('deposit_conflict_amount', b.deposit_required + 100000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.5 Manager thu tiền cọc (DEPOSITED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{booking_id}}/deposit/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{booking_id}}",
+                "deposit",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": {{deposit_required}},\n  \"method\": \"BANK_TRANSFER\",\n  \"idempotency_key\": \"{{$guid}}\",\n  \"reference\": \"{{deposit_reference}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('deposit_reference', `DEP-${Date.now()}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created và chuyển đơn sang DEPOSITED', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.payment_type).to.eql('DEPOSIT');",
+                  "    pm.expect(p.status).to.eql('SUCCESS');",
+                  "    pm.expect(p.booking_status).to.eql('DEPOSITED');",
+                  "    pm.environment.set('payment_id', p.id);",
+                  "    pm.environment.set('deposit_idem_key', p.idempotency_key);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.6 Manager xác nhận tiệc (CONFIRMED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{booking_id}}/confirm/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{booking_id}}",
+                "confirm",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và chuyển đơn sang CONFIRMED', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(b.status).to.eql('CONFIRMED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.7 Kiểm tra tổng hợp thanh toán (payments/summary)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/{{booking_id}}/payments/summary/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                "{{booking_id}}",
+                "payments",
+                "summary",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và tính đúng số tiền còn lại', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const s = pm.response.json();",
+                  "    pm.expect(s.collected).to.eql(Number(pm.environment.get('deposit_required')));",
+                  "    pm.expect(s.remaining).to.be.above(0);",
+                  "    pm.environment.set('remaining_amount', s.remaining);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.8 Manager tất toán đợt cuối (COMPLETED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{booking_id}}/settle/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{booking_id}}",
+                "settle",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": {{remaining_amount}},\n  \"method\": \"BANK_TRANSFER\",\n  \"idempotency_key\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created và hoàn tất đơn COMPLETED', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.payment_type).to.eql('FINAL');",
+                  "    pm.expect(p.booking_status).to.eql('COMPLETED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Luồng điểm nhấn kỹ thuật",
+      "item": [
+        {
+          "name": "4.1 Đặt trùng sảnh/ngày/ca -> 400 slot_conflict",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hall_id\": {{hall_id}},\n  \"event_date\": \"{{happy_event_date}}\",\n  \"shift\": \"DINNER\",\n  \"table_count\": 25,\n  \"menu_package_id\": {{menu_package_id}},\n  \"contact_name\": \"Trần Thị Lan Anh\",\n  \"contact_phone\": \"0901000003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 400 và mã lỗi slot_conflict khi trùng lịch', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "    const err = pm.response.json();",
+                  "    pm.expect(err.code).to.eql('slot_conflict');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 Gửi lặp deposit cùng idempotency_key -> 200 không thu 2 lần",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{booking_id}}/deposit/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{booking_id}}",
+                "deposit",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": {{deposit_required}},\n  \"method\": \"BANK_TRANSFER\",\n  \"idempotency_key\": \"{{deposit_idem_key}}\",\n  \"reference\": \"{{deposit_reference}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và đúng giao dịch cũ (không tạo giao dịch thứ 2)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.id).to.eql(Number(pm.environment.get('payment_id')));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.3 Gửi lặp deposit cùng idempotency_key nhưng đổi số tiền -> 409 Conflict",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{booking_id}}/deposit/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{booking_id}}",
+                "deposit",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": {{deposit_conflict_amount}},\n  \"method\": \"BANK_TRANSFER\",\n  \"idempotency_key\": \"{{deposit_idem_key}}\",\n  \"reference\": \"{{deposit_reference}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 409 Conflict và mã lỗi idempotency_conflict', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "    const err = pm.response.json();",
+                  "    pm.expect(err.code).to.eql('idempotency_conflict');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.4 Tạo đơn HOLD để demo hủy & hoàn cọc",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hall_id\": {{hall_id}},\n  \"event_date\": \"{{cancel_event_date}}\",\n  \"shift\": \"LUNCH\",\n  \"table_count\": 25,\n  \"menu_package_id\": {{menu_package_id}},\n  \"contact_name\": \"Trần Thị Lan Anh\",\n  \"contact_phone\": \"0901000003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created cho đơn demo hủy & hoàn cọc', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const b = pm.response.json();",
+                  "    pm.environment.set('cancel_booking_id', b.id);",
+                  "    pm.environment.set('cancel_deposit_required', b.deposit_required);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.5 Manager thu cọc cho đơn sắp hủy",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{cancel_booking_id}}/deposit/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{cancel_booking_id}}",
+                "deposit",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": {{cancel_deposit_required}},\n  \"method\": \"CASH\",\n  \"idempotency_key\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created và lưu cancel_payment_id', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.booking_status).to.eql('DEPOSITED');",
+                  "    pm.environment.set('cancel_payment_id', p.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.6 Hủy đơn DEPOSITED -> tính refundable_amount từ pricing_snapshot",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/{{cancel_booking_id}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                "{{cancel_booking_id}}",
+                "cancel",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Gia đình thay đổi ngày tổ chức\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK, trạng thái CANCELLED và refundable_amount > 0', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.status).to.eql('CANCELLED');",
+                  "    pm.expect(res.refundable_amount).to.be.above(0);",
+                  "    pm.environment.set('refundable_amount', res.refundable_amount);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.7 Manager hoàn tiền cọc (refund)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{cancel_booking_id}}/refund/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{cancel_booking_id}}",
+                "refund",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"original_payment_id\": {{cancel_payment_id}},\n  \"amount\": {{refundable_amount}},\n  \"method\": \"BANK_TRANSFER\",\n  \"idempotency_key\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created và ghi nhận giao dịch REFUND đúng hạn mức', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.payment_type).to.eql('REFUND');",
+                  "    pm.expect(p.amount).to.eql(Number(pm.environment.get('refundable_amount')));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.8 Kiểm thử chặn hoàn tiền vượt hạn mức -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/bookings/{{cancel_booking_id}}/refund/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "bookings",
+                "{{cancel_booking_id}}",
+                "refund",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"original_payment_id\": {{cancel_payment_id}},\n  \"amount\": 1000000,\n  \"method\": \"BANK_TRANSFER\",\n  \"idempotency_key\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 400 Bad Request khi hoàn tiền vượt hạn mức cho phép', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.9 Tạo đơn HOLD để demo đổi lịch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hall_id\": {{hall_id}},\n  \"event_date\": \"{{reschedule_event_date}}\",\n  \"shift\": \"LUNCH\",\n  \"table_count\": 25,\n  \"menu_package_id\": {{menu_package_id}},\n  \"contact_name\": \"Trần Thị Lan Anh\",\n  \"contact_phone\": \"0901000003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created cho đơn demo đổi lịch', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.environment.set('reschedule_booking_id', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.10 Đổi lịch tổ chức tiệc (reschedule)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/bookings/{{reschedule_booking_id}}/reschedule/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                "{{reschedule_booking_id}}",
+                "reschedule",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_date\": \"{{reschedule_new_date}}\",\n  \"shift\": \"DINNER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và cập nhật đúng ngày + ca mới', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(b.event_date).to.eql(pm.environment.get('reschedule_new_date'));",
+                  "    pm.expect(b.shift).to.eql('DINNER');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.11 Xem lịch đặt tiệc theo tháng (manager/calendar)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/calendar/?month={{calendar_month}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "calendar",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "{{calendar_month}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và danh sách đơn trong tháng', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const list = pm.response.json();",
+                  "    pm.expect(list).to.be.an('array').that.is.not.empty;",
+                  "    const bookingId = Number(pm.environment.get('booking_id'));",
+                  "    pm.expect(list.some(item => item.id === bookingId)).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.12 Xem báo cáo doanh thu theo tháng (manager/revenue)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/manager/revenue/?period=month",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manager",
+                "revenue",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "month"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{manager_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và công thức net = collected - refunded', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows).to.be.an('array').that.is.not.empty;",
+                  "    rows.forEach(function (row) {",
+                  "        pm.expect(row.net).to.eql(row.collected - row.refunded);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Quản trị Super Admin",
+      "item": [
+        {
+          "name": "5.1 Tạo mã khuyến mãi mới",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/promotions/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "promotions",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{created_promo_code}}\",\n  \"name\": \"Khuyến mãi tri ân demo Postman\",\n  \"start_date\": \"{{promo_start_date}}\",\n  \"end_date\": \"{{promo_end_date}}\",\n  \"rules\": {\n    \"discount_type\": \"FIXED\",\n    \"value\": 3000000,\n    \"max_discount\": null,\n    \"min_tables\": 15,\n    \"min_subtotal\": 50000000\n  },\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 201 Created khi tạo khuyến mãi mới', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const promo = pm.response.json();",
+                  "    pm.expect(promo.is_active).to.eql(true);",
+                  "    pm.environment.set('created_promo_id', promo.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.2 Cập nhật mã khuyến mãi (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/promotions/{{created_promo_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "promotions",
+                "{{created_promo_id}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{created_promo_code}}\",\n  \"name\": \"Khuyến mãi tri ân cập nhật 4 triệu\",\n  \"start_date\": \"{{promo_start_date}}\",\n  \"end_date\": \"{{promo_end_date}}\",\n  \"rules\": {\n    \"discount_type\": \"FIXED\",\n    \"value\": 4000000,\n    \"max_discount\": null,\n    \"min_tables\": 15,\n    \"min_subtotal\": 50000000\n  },\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và cập nhật mức giảm thành 4.000.000 VNĐ', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const promo = pm.response.json();",
+                  "    pm.expect(promo.rules.value).to.eql(4000000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.3 Xóa mềm mã khuyến mãi (DELETE)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/promotions/{{created_promo_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "promotions",
+                "{{created_promo_id}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 204 No Content khi xóa mềm khuyến mãi', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4 Xem danh sách chính sách giá",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/pricing-policies/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "pricing-policies",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và có cả bản active lẫn bản dự phòng', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const list = pm.response.json();",
+                  "    const active = list.find(p => p.is_active === true);",
+                  "    const backup = list.find(p => p.is_active === false);",
+                  "    pm.expect(active).to.not.be.undefined;",
+                  "    pm.expect(backup).to.not.be.undefined;",
+                  "    pm.environment.set('active_policy_id', active.id);",
+                  "    pm.environment.set('backup_policy_id', backup.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.5 Kích hoạt chính sách giá dự phòng (activate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/pricing-policies/{{backup_policy_id}}/activate/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "pricing-policies",
+                "{{backup_policy_id}}",
+                "activate",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và kích hoạt bản dự phòng', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.is_active).to.eql(true);",
+                  "    pm.expect(p.id).to.eql(Number(pm.environment.get('backup_policy_id')));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.6 Kiểm tra chính sách giá hiện hành",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/pricing/policies/active/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pricing",
+                "policies",
+                "active",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK với chính sách giá vừa kích hoạt', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.code).to.be.a('string').and.not.empty;",
+                  "    pm.expect(p.config).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.7 Khôi phục chính sách giá chuẩn (activate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/pricing-policies/{{active_policy_id}}/activate/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "pricing-policies",
+                "{{active_policy_id}}",
+                "activate",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả mã 200 OK và khôi phục chính sách giá chuẩn', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.is_active).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

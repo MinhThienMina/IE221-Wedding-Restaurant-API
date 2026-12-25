@@ -1,5 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -15,6 +16,7 @@ class ProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "username", "role"]
 
 
+@extend_schema(tags=["Xác thực & Tài khoản"], summary="Xem hoặc cập nhật hồ sơ cá nhân")
 class ProfileView(generics.RetrieveUpdateAPIView):
     serializer_class = ProfileSerializer
     http_method_names = ["get", "patch", "head", "options"]
@@ -29,6 +31,12 @@ class PasswordInput(serializers.Serializer):
 
 
 class PasswordView(APIView):
+    @extend_schema(
+        tags=["Xác thực & Tài khoản"],
+        summary="Đổi mật khẩu tài khoản hiện tại",
+        request=PasswordInput,
+        responses={204: None},
+    )
     def post(self, request):
         form = PasswordInput(data=request.data)
         form.is_valid(raise_exception=True)
@@ -46,6 +54,12 @@ class PasswordView(APIView):
 
 
 class LogoutView(APIView):
+    @extend_schema(
+        tags=["Xác thực & Tài khoản"],
+        summary="Đăng xuất (thu hồi refresh token)",
+        request=inline_serializer(name="LogoutInput", fields={"refresh": serializers.CharField()}),
+        responses={204: None},
+    )
     def post(self, request):
         raw = request.data.get("refresh")
         try:
